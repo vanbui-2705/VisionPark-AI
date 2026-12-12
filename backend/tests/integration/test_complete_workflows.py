@@ -8,7 +8,9 @@ from app.modules.alpr.models import Detection
 from app.modules.operations.models import Notification
 
 
-def test_preferences_profile_and_revocation(client, operator_headers, admin_token):
+def test_preferences_profile_and_revocation(
+    client, operator_headers, default_building_admin_headers
+):
     headers = operator_headers
     assert (
         client.put(
@@ -29,7 +31,7 @@ def test_preferences_profile_and_revocation(client, operator_headers, admin_toke
     user_id = updated.json()["id"]
     revoked = client.post(
         f"/api/v1/users/{user_id}/revoke-sessions",
-        headers={"Authorization": f"Bearer {admin_token}"},
+        headers=default_building_admin_headers,
     )
     assert revoked.status_code == 200
     assert client.get("/api/v1/auth/me", headers=headers).status_code == 401

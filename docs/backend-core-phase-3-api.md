@@ -24,8 +24,10 @@ active building. Request JSON/query parameters cannot choose their building. Onl
 | `POST /buildings` | SYSTEM_ADMIN | `{code,name,address,timezone}`; creates one parking lot and default settings atomically |
 | `PATCH /buildings/{id}` | SYSTEM_ADMIN | `{is_active}`; locking immediately prevents tenant access |
 | `POST /buildings/{id}/admins` | SYSTEM_ADMIN | `{username,display_name,email?}`; returns public user and generated temporary password once, `Cache-Control: no-store` |
-| `POST /users` | SYSTEM_ADMIN / BUILDING_ADMIN | Building admin creates OPERATOR/ACCOUNTANT in the server scope; system admin may supply a target `building_id` |
-| `PATCH /users/{id}` | SYSTEM_ADMIN / BUILDING_ADMIN | Public profile, active state, role or password; building admin manages staff only; access changes revoke tokens |
+| `GET /users`, `GET /users/{id}` | SYSTEM_ADMIN / BUILDING_ADMIN | System admin views BUILDING_ADMIN accounts. Building admin views OPERATOR and ACCOUNTANT accounts in their building. |
+| `POST /users` | SYSTEM_ADMIN / BUILDING_ADMIN | System admin creates BUILDING_ADMIN and supplies a target `building_id`. Building admin creates OPERATOR or ACCOUNTANT. The server assigns their building. |
+| `PATCH /users/{id}` | SYSTEM_ADMIN / BUILDING_ADMIN | Each administrator can edit accounts within their assigned role scope. Role, active state or password changes revoke tokens. |
+| `POST /users/{id}/revoke-sessions` | SYSTEM_ADMIN / BUILDING_ADMIN | Each administrator can revoke sessions for accounts within their assigned role scope. |
 | `GET /auth/me` | Authenticated | Includes canonical `role` and `must_change_password` |
 | `POST /auth/change-password` | Authenticated | `{current_password,new_password}`; clears temporary-password restriction and revokes existing sessions |
 
@@ -49,6 +51,12 @@ barrier, incident or pricing workflows themselves.
 | `manage_pricing` | — | Yes | — | — |
 | `manage_settings` | — | Yes | — | — |
 | `copy_settings` | Yes | — | — | — |
+
+`GET /m5/daily-stats`, `/m5/daily-stats.csv`, `/m5/daily-stats.pdf` and `/m5/cash-shifts`
+require `view_revenue` and check the requested building.
+
+`GET /alpr/media/{image_key}` uses the same roles as the detection endpoints
+(`SYSTEM_ADMIN`, `BUILDING_ADMIN`, `OPERATOR`) and checks building ownership.
 
 ## Typed Setting, groups A/B/C/G/H/I
 

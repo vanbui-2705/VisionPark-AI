@@ -3,6 +3,9 @@ import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { UserDetailPage } from '../../src/modules/users/UserDetailPage.tsx'
 
+vi.mock('../../src/modules/auth/AuthContext.tsx', () => ({
+  useAuth: () => ({ user: { role: 'BUILDING_ADMIN', building_id: 'building-1' } }),
+}))
 
 function json(body: unknown) {
   return new Response(JSON.stringify(body), {

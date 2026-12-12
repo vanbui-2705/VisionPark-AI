@@ -1,5 +1,6 @@
 from uuid import uuid4
 
+import pytest
 from sqlalchemy import select
 
 from app.core.security import hash_password
@@ -12,7 +13,7 @@ from tests.conftest import login
 
 def role_headers(client, db_session, role_name: RoleName) -> dict[str, str]:
     role = db_session.scalar(select(Role).where(Role.name == role_name.value))
-    username = role_name.value.lower()
+    username = f"role-test-{role_name.value.lower()}"
     user = User(
         username=username,
         display_name=username,
@@ -59,6 +60,7 @@ def test_accountant_can_read_parking_and_audit_but_cannot_operate(
     assert forbidden_checkin.status_code == 403
     assert forbidden_checkin.json()["code"] == "FORBIDDEN"
     assert client.get("/api/v1/alpr/detections", headers=headers).status_code == 403
+    assert client.get("/api/v1/alpr/media/sample.jpg", headers=headers).status_code == 403
     assert client.get("/api/v1/users", headers=headers).status_code == 403
     assert client.get("/api/v1/parking/summary").status_code == 401
 
@@ -97,3 +99,35 @@ def test_building_admin_can_operate_and_read_building_reports(client, db_session
         response = client.get(path, headers=headers)
         assert response.status_code == 200, path
     assert client.get("/api/v1/users", headers=headers).status_code == 200
+
+
+@pytest.mark.parametrize("role", list(RoleName))
+def test_m5_revenue_requires_business_permission_and_building_scope(client, db_session, role):
+    headers = role_headers(client, db_session, role)
+    building = {"building_id": str(DEFAULT_BUILDING_ID)}
+    reports = (
+        ("daily-stats", {}),
+        ("daily-stats.csv", {}),
+        ("daily-stats.pdf", {}),
+        (
+            "cash-shifts",
+            {"start": "2026-12-01T00:00:00+07:00", "end": "2026-12-01T08:00:00+07:00"},
+        ),
+    )
+    assert client.get("/api/v1/m5/dashboard", params=building, headers=headers).status_code == 200
+    for report, params in reports:
+        response = client.get(
+            f"/api/v1/m5/{report}", params={**building, **params}, headers=headers
+        )
+        if role == RoleName.OPERATOR:
+            assert response.status_code == 403, report
+            assert response.json()["code"] == "FORBIDDEN"
+        else:
+            assert response.status_code == 200, (report, response.text)
+
+    if role in {RoleName.BUILDING_ADMIN, RoleName.ACCOUNTANT}:
+        response = client.get(
+            "/api/v1/m5/daily-stats", params={"building_id": str(uuid4())}, headers=headers
+        )
+        assert response.status_code == 403
+        assert response.json()["code"] == "BUILDING_SCOPE"

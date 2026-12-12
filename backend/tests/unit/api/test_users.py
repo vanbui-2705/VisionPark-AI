@@ -1,13 +1,18 @@
 from fastapi.testclient import TestClient
 
+from app.modules.buildings.models import DEFAULT_BUILDING_ID
 
-def test_list_users_as_admin(client: TestClient, admin_token: str):
+
+def test_list_users_as_admin(
+    client: TestClient, admin_token: str, default_building_admin_headers: dict[str, str]
+):
+    assert client.get("/api/v1/auth/me", headers=default_building_admin_headers).status_code == 200
     res = client.get("/api/v1/users", headers={"Authorization": f"Bearer {admin_token}"})
     assert res.status_code == 200
     data = res.json()
     assert isinstance(data, list)
     usernames = [u["username"] for u in data]
-    assert "admin" in usernames
+    assert usernames == ["default-building-admin"]
 
 
 def test_list_users_forbidden_for_operator(client: TestClient, operator_headers: dict[str, str]):
@@ -15,8 +20,8 @@ def test_list_users_forbidden_for_operator(client: TestClient, operator_headers:
     assert res.status_code == 403
 
 
-def test_create_and_patch_user(client: TestClient, admin_token: str):
-    headers = {"Authorization": f"Bearer {admin_token}"}
+def test_create_and_patch_user(client: TestClient, default_building_admin_headers: dict[str, str]):
+    headers = default_building_admin_headers
     create_payload = {
         "username": "newuser01",
         "display_name": "New User",
@@ -51,7 +56,8 @@ def test_create_user_conflict(client: TestClient, admin_token: str):
         "username": "admin",
         "display_name": "Admin Clone",
         "password": "somepassword123",
-        "role": "SYSTEM_ADMIN",
+        "role": "BUILDING_ADMIN",
+        "building_id": str(DEFAULT_BUILDING_ID),
     }
     res = client.post("/api/v1/users", json=payload, headers=headers)
     assert res.status_code == 409

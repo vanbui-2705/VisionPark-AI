@@ -13,18 +13,20 @@ from sqlalchemy.orm import Session
 
 from app.core.errors import AppError
 from app.database.session import get_db
-from app.modules.auth.dependencies import CurrentUser, require_roles
+from app.modules.auth.dependencies import CurrentUser, require_permissions, require_roles
 from app.modules.buildings.models import Building
 from app.modules.checkin.models import ParkingTransaction
 from app.modules.lanes.models import Lane
 from app.modules.m5.models import DailyStat, Device
 from app.modules.m5.service import aggregate_day
 from app.modules.pricing.models import Invoice, Payment
+from app.modules.users.models import User
 from app.modules.users.schemas import RoleName
 
 router = APIRouter(prefix="/m5", tags=["M5 reports and devices"])
 Db = Annotated[Session, Depends(get_db)]
 Admin = Annotated[object, Depends(require_roles(RoleName.SYSTEM_ADMIN, RoleName.BUILDING_ADMIN))]
+RevenueReader = Annotated[User, Depends(require_permissions("view_revenue"))]
 
 
 def allowed(db, actor, building_id):
@@ -100,7 +102,7 @@ def overview(db: Db, actor: CurrentUser):
 def stats(
     building_id: UUID,
     db: Db,
-    actor: CurrentUser,
+    actor: RevenueReader,
     start: date | None = None,
     end: date | None = None,
 ):
@@ -119,7 +121,7 @@ def stats(
 def stats_csv(
     building_id: UUID,
     db: Db,
-    actor: CurrentUser,
+    actor: RevenueReader,
     start: date | None = None,
     end: date | None = None,
 ):
@@ -205,7 +207,7 @@ def devices(
 def stats_pdf(
     building_id: UUID,
     db: Db,
-    actor: CurrentUser,
+    actor: RevenueReader,
     start: date | None = None,
     end: date | None = None,
 ):
@@ -286,7 +288,7 @@ def cash_shift_report(
     start: datetime,
     end: datetime,
     db: Db,
-    actor: CurrentUser,
+    actor: RevenueReader,
 ):
     """Summarize real check-ins, check-outs and settled cash payments for a selected shift."""
     allowed(db, actor, building_id)
