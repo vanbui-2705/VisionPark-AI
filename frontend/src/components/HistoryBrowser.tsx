@@ -8,9 +8,14 @@ import type { Detection, ParkingTransaction } from '../api/domain'
 import { lanesApi } from '../api/lanesApi'
 import type { Lane } from '../api/types'
 import { Alert } from './ui/Alert'
+import { can } from '../lib/permissions.ts'
+import { useAuth } from '../modules/auth/AuthContext.tsx'
 
 type Page<T> = { items: T[]; total: number }
 export function HistoryBrowser({ kind }: { kind: 'detections' | 'parking' }) {
+  const { user } = useAuth()
+  const showOperations = kind === 'detections' || can(user, 'transactions.operations.read')
+  const mayReadLanes = can(user, 'lanes.read')
   const [rows, setRows] = useState<(Detection | ParkingTransaction)[]>([])
   const [total, setTotal] = useState(0)
   const [page, setPage] = useState(0)
@@ -27,12 +32,17 @@ export function HistoryBrowser({ kind }: { kind: 'detections' | 'parking' }) {
   const [error, setError] = useState('')
   const [loading, setLoading] = useState(false)
   const [refresh, setRefresh] = useState(0)
-  useEffect(() => { lanesApi.getActiveLanes().then(setLanes).catch(() => undefined) }, [])
+  useEffect(() => {
+    if (!mayReadLanes || !showOperations) return
+    let active = true
+    lanesApi.getActiveLanes().then((items) => { if (active) setLanes(items) }).catch(() => undefined)
+    return () => { active = false }
+  }, [mayReadLanes, showOperations])
   useEffect(() => {
     let alive = true
     const timer = setTimeout(() => {
       setLoading(true); setError('')
-      const params = { paginated: true, limit: 20, page, skip: page * 20, q, status, lane_id: lane,
+      const params = { paginated: true, limit: 20, page, skip: page * 20, q, status, lane_id: showOperations ? lane : undefined,
         direction: kind === 'detections' ? direction : undefined, input_kind: kind === 'detections' ? inputKind : undefined,
         from: from ? new Date(`${from}T00:00:00`).toISOString() : undefined,
         to: to ? new Date(`${to}T23:59:59.999`).toISOString() : undefined,
@@ -46,8 +56,9 @@ export function HistoryBrowser({ kind }: { kind: 'detections' | 'parking' }) {
         .finally(() => { if (alive) setLoading(false) })
     }, 200)
     return () => { alive = false; clearTimeout(timer) }
-  }, [kind, page, q, status, lane, direction, inputKind, from, to, min, max, refresh])
+  }, [kind, page, q, status, lane, direction, inputKind, from, to, min, max, refresh, showOperations])
   const statuses = kind === 'detections' ? ['DETECTED', 'NEEDS_CONFIRMATION', 'CONFIRMED', 'CORRECTED', 'NO_PLATE'] : ['PARKED', 'COMPLETED', 'CANCELLED']
+  const identifierLabel = translate(kind === 'parking' ? 'Biển số / Mã vé' : 'Biển số')
   const filter = (setter: (value: string) => void) => (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>) => { setter(e.target.value); setPage(0) }
   return (
     <section className={`data-page ${kind === 'detections' ? 'detections-page' : 'parking-page'}`}>
@@ -55,7 +66,7 @@ export function HistoryBrowser({ kind }: { kind: 'detections' | 'parking' }) {
         <div className="data-hero-copy">
           <span className="data-kicker">{kind === 'detections' ? 'ALPR · VISIONPARK' : 'OPERATIONS · VISIONPARK'}</span>
           <h2>{kind === 'detections' ? translate("Lịch sử nhận diện") : translate("Lịch sử đỗ xe")}</h2>
-          <p>{kind === 'detections' ? translate("Tra cứu lịch sử nhận diện ALPR theo biển số, làn và trạng thái.") : translate("Tra cứu giao dịch xe vào/ra theo biển số, làn và thời gian.")}</p>
+          <p>{kind === 'detections' ? translate("Tra cứu lịch sử nhận diện ALPR theo biển số, làn và trạng thái.") : translate("Tra cứu giao dịch theo biển số, mã vé và thời gian.")}</p>
         </div>
         <div className="data-hero-stat">
           <strong>{total}</strong>
@@ -69,8 +80,8 @@ export function HistoryBrowser({ kind }: { kind: 'detections' | 'parking' }) {
           <button type="button" className="btn btn-sm" onClick={() => setRefresh(v => v + 1)}>{translate("Làm mới")}</button>
         </div>
         <div className={`data-filter-grid ${kind === 'parking' ? 'parking-filter-grid' : ''}`}>
-          <label className="field"><span>{translate("Biển số")}</span><input value={q} onChange={filter(setQ)} placeholder="VD: 29A12345" /></label>
-          <label className="field"><span>{translate("Làn")}</span><select value={lane} onChange={filter(setLane)}><option value="">{translate("Tất cả")}</option>{lanes.map(l => <option key={l.id} value={l.id}>{l.name}</option>)}</select></label>
+          <label className="field"><span>{identifierLabel}</span><input value={q} onChange={filter(setQ)} placeholder={kind === 'parking' ? 'VD: 29A12345 hoặc BIKE-001' : 'VD: 29A12345'} /></label>
+          {showOperations && mayReadLanes && <label className="field"><span>{translate("Làn")}</span><select value={lane} onChange={filter(setLane)}><option value="">{translate("Tất cả")}</option>{lanes.map(l => <option key={l.id} value={l.id}>{l.name}</option>)}</select></label>}
           <label className="field"><span>{translate("Trạng thái")}</span><select value={status} onChange={filter(setStatus)}><option value="">{translate("Tất cả")}</option>{statuses.map(s => <option key={s}>{s}</option>)}</select></label>
           <label className="field"><span>{translate("Từ ngày")}</span><input type="date" value={from} onChange={filter(setFrom)} /></label>
           <label className="field"><span>{translate("Đến ngày")}</span><input type="date" value={to} onChange={filter(setTo)} /></label>
@@ -91,10 +102,10 @@ export function HistoryBrowser({ kind }: { kind: 'detections' | 'parking' }) {
           <table className="table data-table">
             <thead>
               <tr>
-                <th>{translate("Biển số")}</th>
-                <th>{translate("Làn")}</th>
+                <th>{identifierLabel}</th>
+                <th>{translate(showOperations ? 'Làn' : 'Loại xe')}</th>
                 <th>{translate("Trạng thái")}</th>
-                <th>{translate("Nguồn / đầu vào")}</th>
+                <th>{translate(showOperations ? 'Nguồn / đầu vào' : 'Phí gửi xe')}</th>
                 <th>{translate("Thời gian")}</th>
                 <th className="parking-action-col" />
               </tr>
@@ -103,15 +114,17 @@ export function HistoryBrowser({ kind }: { kind: 'detections' | 'parking' }) {
               {rows.map(row => {
                 const detection = row as Detection
                 const parking = row as ParkingTransaction
-                const plate = kind === 'detections'
+                const identifier = kind === 'detections'
                   ? detection.final_plate ?? detection.normalized_plate ?? translate("Không đọc được")
-                  : parking.license_plate
+                  : parking.license_plate || parking.ticket_code || '—'
                 return (
                   <tr key={row.id}>
-                    <td><span className="data-plate">{plate}</span></td>
-                    <td className="data-lane">{row.lane_name ?? row.lane_id}</td>
+                    <td><span className="data-plate">{identifier}</span></td>
+                    <td className="data-lane">{showOperations ? row.lane_name ?? row.lane_id : parking.vehicle_type ?? '—'}</td>
                     <td><span className={`badge ${row.status === 'PARKED' || row.status === 'CONFIRMED' || row.status === 'CORRECTED' ? 'badge-success' : row.status === 'NEEDS_CONFIRMATION' ? 'badge-warning' : 'badge-muted'}`}>{row.status}</span></td>
-                    <td>{kind === 'detections' ? detection.input_kind ?? 'Unknown' : parking.source}</td>
+                    <td>{showOperations
+                      ? kind === 'detections' ? detection.input_kind ?? 'Unknown' : parking.source
+                      : parking.fee == null ? '—' : `${parking.fee.toLocaleString('vi-VN')} ₫`}</td>
                     <td className="data-time">{new Date(kind === 'detections' ? detection.created_at : parking.check_in_time).toLocaleString()}</td>
                     <td><Link className="btn btn-sm parking-detail-link" to={kind === 'detections' ? `/detections/${row.id}` : `/parking/${row.id}`}>{translate("Chi tiết")} <span aria-hidden="true">→</span></Link></td>
                   </tr>

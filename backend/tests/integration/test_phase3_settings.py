@@ -332,17 +332,33 @@ def test_entry_blocked_until_ready_closed_and_capacity_cannot_shrink_below_occup
     assert initial["readiness"]["ready"] is False
     assert "CAPACITY_REQUIRED" in initial["readiness"]["missing"]
     lane_id, _ = make_ready(client, headers)
+    staff = client.post(
+        "/api/v1/users",
+        headers=headers,
+        json={
+            "username": "p3-entry-operator",
+            "display_name": "Entry operator",
+            "password": "staff-test-password",
+            "role": "OPERATOR",
+        },
+    )
+    assert staff.status_code == 201, staff.text
+    entrance_headers = auth(client, "p3-entry-operator", "staff-test-password")
     del client.app.state.effective_pricing
     request = {"lane_id": lane_id, "license_plate": "P3CAR123"}
     blocked = client.post(
-        "/api/v1/parking/check-in", json=request, headers={**headers, "Idempotency-Key": "p3-entry"}
+        "/api/v1/parking/check-in",
+        json=request,
+        headers={**entrance_headers, "Idempotency-Key": "p3-entry"},
     )
     assert blocked.status_code == 409
     assert blocked.json()["details"]["missing"] == ["EFFECTIVE_PRICING_REQUIRED"]
     client.app.state.effective_pricing = lambda db, building_id, at: True
     assert settings(client, headers)["readiness"]["ready"] is True
     created = client.post(
-        "/api/v1/parking/check-in", json=request, headers={**headers, "Idempotency-Key": "p3-entry"}
+        "/api/v1/parking/check-in",
+        json=request,
+        headers={**entrance_headers, "Idempotency-Key": "p3-entry"},
     )
     assert created.status_code == 201, created.text
     config = settings(client, headers)
@@ -352,7 +368,9 @@ def test_entry_blocked_until_ready_closed_and_capacity_cannot_shrink_below_occup
     config["settings"]["information"]["status"] = "CLOSED"
     assert save(client, headers, config).status_code == 200
     replay = client.post(
-        "/api/v1/parking/check-in", json=request, headers={**headers, "Idempotency-Key": "p3-entry"}
+        "/api/v1/parking/check-in",
+        json=request,
+        headers={**entrance_headers, "Idempotency-Key": "p3-entry"},
     )
     assert (
         replay.status_code == 201
@@ -361,7 +379,7 @@ def test_entry_blocked_until_ready_closed_and_capacity_cannot_shrink_below_occup
     new = client.post(
         "/api/v1/parking/check-in",
         json={**request, "license_plate": "P3NEW123"},
-        headers={**headers, "Idempotency-Key": "p3-new"},
+        headers={**entrance_headers, "Idempotency-Key": "p3-new"},
     )
     assert new.json()["details"]["missing"] == ["LOT_CLOSED"]
     audit = db_session.scalar(

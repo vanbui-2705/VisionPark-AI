@@ -10,12 +10,23 @@ from sqlalchemy.orm import Session, joinedload
 from app.core.errors import AppError
 from app.database.session import get_db
 from app.modules.audit_logs.models import AuditLog
+from app.modules.audit_logs.service import financial_fields
 from app.modules.auth.dependencies import require_roles
 from app.modules.checkin.schemas import AuditLogResponse, PaginatedAuditLogs
 from app.modules.users.models import User
 from app.modules.users.schemas import RoleName
 
 router = APIRouter(prefix="/audit-logs", tags=["audit"])
+FINANCIAL_ACTIONS = (
+    "CHECKOUT_COMPLETED",
+    "CHECKOUT_FEE_CALCULATED",
+    "CREATE_INVOICE",
+    "CREATE_PAYMENT",
+    "LOST_TICKET_PROCESSED",
+    "PAYMENT_CALLBACK",
+    "PAYMENT_RECEIVED",
+    "PAYMENT_REFUNDED",
+)
 
 
 @router.get("/", response_model=dict | PaginatedAuditLogs | list[AuditLogResponse])
@@ -40,7 +51,9 @@ def list_audit_logs(
         require_roles(RoleName.SYSTEM_ADMIN, RoleName.BUILDING_ADMIN, RoleName.ACCOUNTANT)
     ),
 ):
-    del current_user
+    finance_only = current_user.role.name == RoleName.ACCOUNTANT
+    if finance_only and (actor or actor_id):
+        raise AppError(status_code=403, code="FORBIDDEN", message="Actor filter is for operations.")
     is_paginated = (
         paginated
         or ("page" in request.query_params)
@@ -56,10 +69,16 @@ def list_audit_logs(
     if eff_page < 0 or eff_page_size < 1 or eff_page_size > 100:
         raise AppError(status_code=422, code="VALIDATION_ERROR", message="Invalid page/pageSize")
 
-    stmt = select(AuditLog).options(joinedload(AuditLog.user))
+    stmt = select(AuditLog)
     count_stmt = select(_func.count()).select_from(AuditLog)
+    if finance_only:
+        condition = AuditLog.action.in_(FINANCIAL_ACTIONS)
+        stmt = stmt.where(condition)
+        count_stmt = count_stmt.where(condition)
+    else:
+        stmt = stmt.options(joinedload(AuditLog.user))
 
-    if actor or q:
+    if actor or (q and not finance_only):
         stmt = stmt.outerjoin(AuditLog.user)
         count_stmt = count_stmt.outerjoin(AuditLog.user)
 
@@ -86,13 +105,14 @@ def list_audit_logs(
 
     if q:
         q_pat = f"%{q}%"
-        q_cond = or_(
+        q_filters = [
             AuditLog.action.ilike(q_pat),
             AuditLog.entity_type.ilike(q_pat),
             AuditLog.entity_id.ilike(q_pat),
-            User.username.ilike(q_pat),
-            User.display_name.ilike(q_pat),
-        )
+        ]
+        if not finance_only:
+            q_filters.extend([User.username.ilike(q_pat), User.display_name.ilike(q_pat)])
+        q_cond = or_(*q_filters)
         stmt = stmt.where(q_cond)
         count_stmt = count_stmt.where(q_cond)
 
@@ -121,16 +141,18 @@ def list_audit_logs(
         AuditLogResponse(
             id=row.id,
             time=row.created_at,
-            actor=row.user.display_name if row.user else None,
+            actor=row.user.display_name if not finance_only and row.user else None,
             action=row.action,
             resource=row.entity_type,
             resource_id=row.entity_id,
             correlation_id=row.correlation_id,
             source=(
-                (row.new_value or {}).get("source") if isinstance(row.new_value, dict) else None
+                row.new_value.get("source")
+                if not finance_only and isinstance(row.new_value, dict)
+                else None
             ),
-            before=row.old_value,
-            after=row.new_value,
+            before=financial_fields(row.old_value) if finance_only else row.old_value,
+            after=financial_fields(row.new_value) if finance_only else row.new_value,
         )
         for row in rows
     ]

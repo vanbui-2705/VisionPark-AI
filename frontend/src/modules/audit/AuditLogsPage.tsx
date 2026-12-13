@@ -9,6 +9,8 @@ import { EmptyState } from '../../components/ui/EmptyState.tsx'
 import { Input } from '../../components/ui/Input.tsx'
 import { Select } from '../../components/ui/Select.tsx'
 import { ApiError } from '../../api/errors.ts'
+import { can } from '../../lib/permissions.ts'
+import { useAuth } from '../auth/AuthContext.tsx'
 
 function sanitize(obj: unknown): unknown {
   if (Array.isArray(obj)) return obj.map(sanitize)
@@ -25,6 +27,8 @@ const startOfLocalDay = (value: string) => value ? new Date(`${value}T00:00:00`)
 const endOfLocalDay = (value: string) => value ? new Date(`${value}T23:59:59.999`).toISOString() : undefined
 
 export function AuditLogsPage() {
+  const { user } = useAuth()
+  const mayReadOperations = can(user, 'audit.operations.read')
   const [items, setItems] = useState<AuditLog[]>([])
   const [total, setTotal] = useState(0)
   const [totalPages, setTotalPages] = useState(1)
@@ -47,7 +51,7 @@ export function AuditLogsPage() {
     setErrStatus(null)
     try {
       const res = await auditApi.page({
-        actor: actor || undefined,
+        actor: mayReadOperations ? actor || undefined : undefined,
         action: action || undefined,
         resource: resource || undefined,
         from: startOfLocalDay(from),
@@ -65,7 +69,7 @@ export function AuditLogsPage() {
     } finally {
       setLoading(false)
     }
-  }, [actor, action, resource, from, to, q, page])
+  }, [actor, action, resource, from, to, q, page, mayReadOperations])
 
   useEffect(() => { void fetchData() }, [fetchData])
 
@@ -83,9 +87,10 @@ export function AuditLogsPage() {
     <div className="data-page audit-page">
       <section className="data-hero data-hero--cream">
         <div className="data-hero-copy">
-          <span className="data-kicker">{translate("NHẬT KÝ HỆ THỐNG · VISIONPARK")}</span>
-          <h2>{translate("Nhật ký kiểm tra")}</h2>
-          <p>{translate("Theo dõi người thực hiện, hành động, tài nguyên và mã tương quan. Dữ liệu nhạy cảm được ẩn khi hiển thị.")}</p>
+          <h2>{translate(mayReadOperations ? "Nhật ký kiểm tra" : "Nhật ký tài chính")}</h2>
+          <p>{translate(mayReadOperations
+            ? "Theo dõi người thực hiện, hành động, tài nguyên và mã tương quan."
+            : "Đối soát phí, hóa đơn và thanh toán trong tòa nhà.")}</p>
         </div>
         <div className="data-hero-stat"><strong>{total}</strong><span>{translate("bản ghi")}</span></div>
       </section>
@@ -96,20 +101,28 @@ export function AuditLogsPage() {
           <button className="btn btn-sm btn-ghost" onClick={() => { setActor(''); setAction(''); setResource(''); setFrom(''); setTo(''); setQ(''); setPage(0) }}>{translate("Xóa lọc")}</button>
         </div>
         <div className="data-filter-grid">
-          <Input label="Actor" value={actor} onChange={(e) => onFilterChange(() => setActor(e.target.value))} placeholder={translate("Tên người thực hiện")} />
+          {mayReadOperations && <Input label="Actor" value={actor} onChange={(e) => onFilterChange(() => setActor(e.target.value))} placeholder={translate("Tên người thực hiện")} />}
           <Select label="Action" value={action} onChange={(e) => onFilterChange(() => setAction(e.target.value))}>
             <option value="">{translate("Tất cả")}</option>
-            <option value="CREATE_LANE">Tạo làn</option>
-            <option value="UPDATE_LANE">Cập nhật làn</option>
-            <option value="CREATE_CHECKIN">Check-in</option>
-            <option value="CONFIRM_PLATE">Xác nhận biển số</option>
-            <option value="COMPLETE_CHECKOUT">Hoàn tất checkout</option>
+            {mayReadOperations && <>
+              <option value="CREATE_LANE">Tạo làn</option>
+              <option value="UPDATE_LANE">Cập nhật làn</option>
+              <option value="CREATE_CHECKIN">Check-in</option>
+              <option value="CONFIRM_PLATE">Xác nhận biển số</option>
+            </>}
+            <option value="CHECKOUT_COMPLETED">Hoàn tất checkout</option>
+            <option value="CHECKOUT_FEE_CALCULATED">Tính phí</option>
+            <option value="CREATE_INVOICE">Tạo hóa đơn</option>
+            <option value="CREATE_PAYMENT">Tạo thanh toán</option>
+            <option value="PAYMENT_RECEIVED">Nhận thanh toán</option>
+            <option value="PAYMENT_REFUNDED">Hoàn tiền</option>
           </Select>
           <Select label="Resource" value={resource} onChange={(e) => onFilterChange(() => setResource(e.target.value))}>
             <option value="">{translate("Tất cả")}</option>
-            <option value="Lane">Lane</option>
-            <option value="Detection">Detection</option>
+            {mayReadOperations && <><option value="Lane">Lane</option><option value="Detection">Detection</option></>}
             <option value="ParkingTransaction">ParkingTransaction</option>
+            <option value="Invoice">Invoice</option>
+            <option value="Payment">Payment</option>
           </Select>
           <Input label={translate("Từ ngày")} type="date" value={from} onChange={(e) => onFilterChange(() => setFrom(e.target.value))} />
           <Input label={translate("Đến ngày")} type="date" value={to} onChange={(e) => onFilterChange(() => setTo(e.target.value))} />
@@ -122,16 +135,16 @@ export function AuditLogsPage() {
       ) : <>
       <section className="data-table-card">
         <div className="data-table-head">
-          <div><span className="data-section-kicker">{translate("LỊCH SỬ THAO TÁC")}</span><h3>{translate("Hoạt động quản trị")}</h3></div>
+          <h3>{translate(mayReadOperations ? "Hoạt động quản trị" : "Hoạt động thanh toán")}</h3>
           <span className="data-table-meta">{total}{translate("bản ghi · trang")}{page + 1}/{totalPages}</span>
         </div>
         <div className="table-wrap data-table-wrap">
           <table className="table data-table audit-table">
-            <thead><tr><th>{translate("Thời gian")}</th><th>{translate("Người thực hiện")}</th><th>{translate("Hành động")}</th><th>{translate("Tài nguyên")}</th><th>{translate("Mã tài nguyên")}</th><th>{translate("Mã tương quan")}</th><th></th></tr></thead>
+            <thead><tr><th>{translate("Thời gian")}</th>{mayReadOperations && <th>{translate("Người thực hiện")}</th>}<th>{translate("Hành động")}</th><th>{translate("Tài nguyên")}</th><th>{translate("Mã tài nguyên")}</th><th>{translate("Mã tương quan")}</th><th></th></tr></thead>
             <tbody>{items.map((r) => (
               <tr key={r.id}>
                 <td className="data-time">{new Date(r.time).toLocaleString('vi-VN')}</td>
-                <td><strong>{r.actor}</strong></td><td><Badge>{r.action}</Badge></td><td>{r.resource}</td><td className="data-mono">{r.resource_id}</td><td className="data-mono">{r.correlation_id ?? '—'}</td>
+                {mayReadOperations && <td><strong>{r.actor}</strong></td>}<td><Badge>{r.action}</Badge></td><td>{r.resource}</td><td className="data-mono">{r.resource_id}</td><td className="data-mono">{r.correlation_id ?? '—'}</td>
                 <td><button className="btn btn-ghost btn-sm" onClick={() => setExpanded(expanded === r.id ? null : r.id)}>{expanded === r.id ? translate("Thu gọn") : translate("Chi tiết")}</button></td>
               </tr>
             ))}</tbody>
@@ -149,10 +162,12 @@ export function AuditLogsPage() {
         <section className="data-table-card audit-detail">
           <div className="data-table-head"><div><span className="data-section-kicker">{translate("BẢN GHI")} {row.id}</span><h3>{translate("Chi tiết nhật ký")}</h3></div></div>
           <div className="audit-detail-grid">
-            <div>AI plate: <span>{String(after?.ai_plate ?? '—')}</span></div>
-            <div>Final plate: <span>{String(after?.final_plate ?? '—')}</span></div>
-            <div>Actor: {row.actor ?? '—'}</div>
-            <div>Source: <span>{String(after?.source ?? row.source ?? '—')}</span></div>
+            {mayReadOperations && <>
+              <div>AI plate: <span>{String(after?.ai_plate ?? '—')}</span></div>
+              <div>Final plate: <span>{String(after?.final_plate ?? '—')}</span></div>
+              <div>Actor: {row.actor ?? '—'}</div>
+              <div>Source: <span>{String(after?.source ?? row.source ?? '—')}</span></div>
+            </>}
             <div>Timestamp: {new Date(row.time).toLocaleString('vi-VN')}</div>
           </div>
           <div className="audit-detail-grid">

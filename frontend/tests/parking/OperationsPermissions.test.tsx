@@ -23,8 +23,10 @@ describe('Operations permissions', () => {
     expect(can(operator, 'transactions.read')).toBe(true)
   })
 
-  it('allows SYSTEM_ADMIN to read parking transactions', () => {
-    expect(can(admin, 'transactions.read')).toBe(true)
+  it('does not allow SYSTEM_ADMIN to read operational parking transactions or detections', () => {
+    expect(can(admin, 'transactions.read')).toBe(false)
+    expect(can(admin, 'detections.read')).toBe(false)
+    expect(can(admin, 'station.use')).toBe(false)
   })
 
   it('does not allow OPERATOR to read audit logs', () => {

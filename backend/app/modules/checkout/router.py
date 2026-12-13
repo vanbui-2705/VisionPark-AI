@@ -4,8 +4,9 @@ from uuid import UUID
 from fastapi import APIRouter, Depends, Header
 from sqlalchemy.orm import Session
 
+from app.core.errors import AppError
 from app.database.session import get_db
-from app.modules.auth.dependencies import require_roles
+from app.modules.auth.dependencies import StationUser, require_roles
 from app.modules.checkin.repository import DatabaseCheckInRepository
 from app.modules.users.models import User
 from app.modules.users.schemas import RoleName
@@ -28,10 +29,8 @@ def get_checkout_service(db: Annotated[Session, Depends(get_db)]) -> CheckOutSer
 @router.post("/check-out/preview", response_model=CheckOutPreviewResponse)
 def preview_check_out(
     request: CheckOutRequest,
+    current_user: StationUser,
     service: CheckOutService = Depends(get_checkout_service),
-    current_user: User = Depends(
-        require_roles(RoleName.OPERATOR, RoleName.SYSTEM_ADMIN, RoleName.BUILDING_ADMIN)
-    ),
 ) -> CheckOutPreviewResponse:
     """Xem trước phí và thông tin xe ra (chưa đóng phiên)."""
     return service.preview(request, operator=current_user)
@@ -40,11 +39,9 @@ def preview_check_out(
 @router.post("/check-out", response_model=CheckOutResponse)
 def create_check_out(
     request: CheckOutRequest,
+    current_user: StationUser,
     idempotency_key: Annotated[str | None, Header(alias="Idempotency-Key")] = None,
     service: CheckOutService = Depends(get_checkout_service),
-    current_user: User = Depends(
-        require_roles(RoleName.OPERATOR, RoleName.SYSTEM_ADMIN, RoleName.BUILDING_ADMIN)
-    ),
 ) -> CheckOutResponse:
     """Đóng phiên gửi xe idempotent, mở barrier, giảm bộ đếm (mục 4.7 nghiepvu.md)."""
     return service.process_checkout(
@@ -58,13 +55,16 @@ def create_check_out(
 def record_session_payment(
     session_id: UUID,
     request: PaymentRecordRequest,
-    idempotency_key: Annotated[str | None, Header(alias="Idempotency-Key")] = None,
-    service: CheckOutService = Depends(get_checkout_service),
     current_user: User = Depends(
         require_roles(RoleName.OPERATOR, RoleName.SYSTEM_ADMIN, RoleName.BUILDING_ADMIN)
     ),
+    idempotency_key: Annotated[str | None, Header(alias="Idempotency-Key")] = None,
+    service: CheckOutService = Depends(get_checkout_service),
 ) -> CheckOutResponse:
     """Ghi nhận thanh toán tiền mặt/override cho phiên PAYMENT_PENDING để hoàn tất xe ra."""
+    norm_method = (request.payment_method or "CASH").strip().upper()
+    if current_user.role.name != RoleName.OPERATOR and norm_method != "OVERRIDE":
+        raise AppError(status_code=403, code="FORBIDDEN", message="Missing required permission")
     return service.record_payment(
         session_id=session_id,
         operator=current_user,

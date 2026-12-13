@@ -1,5 +1,6 @@
 import { t as translate } from "../../lib/i18n"
 import { useMemo, useState } from 'react'
+import { Link } from 'react-router-dom'
 import { Alert } from '../../components/ui/Alert.tsx'
 import { Button } from '../../components/ui/Button.tsx'
 import { Dialog } from '../../components/ui/Dialog.tsx'
@@ -96,7 +97,7 @@ export function LaneListPage() {
             <tbody>
               {filtered.map((lane) => (
                 <tr key={lane.id}>
-                  <td className="data-lane">{lane.name}</td>
+                  <td className="data-lane"><Link to={`/admin/lanes/${lane.id}`}>{lane.name}</Link></td>
                   <td><span className={`badge ${lane.direction === 'IN' ? 'badge-info' : 'badge-warning'}`}>{lane.direction}</span></td>
                   <td className="data-mono">{lane.video_source ?? '-'}</td>
                   <td><span className={`badge ${lane.active ? 'badge-success' : 'badge-muted'}`}>{lane.active ? 'Active' : 'Inactive'}</span></td>

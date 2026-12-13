@@ -28,7 +28,7 @@ describe('AuditLogsPage', () => {
     localStorage.setItem('visionpark.access_token', 'tok')
     renderPage(async (u) => {
       const s = String(u)
-      if (s.includes('/auth/me')) return j({ id: '1', username: 'admin', display_name: 'Admin', role: 'ADMIN', active: true })
+      if (s.includes('/auth/me')) return j({ id: '1', username: 'admin', display_name: 'Admin', role: 'SYSTEM_ADMIN', active: true })
       if (s.includes('/audit-logs')) return j(paginated(audits))
       return j({})
     })
@@ -40,7 +40,7 @@ describe('AuditLogsPage', () => {
     const calls: string[] = []
     renderPage(async (u) => {
       const s = String(u)
-      if (s.includes('/auth/me')) return j({ id: '1', username: 'admin', display_name: 'Admin', role: 'ADMIN', active: true })
+      if (s.includes('/auth/me')) return j({ id: '1', username: 'admin', display_name: 'Admin', role: 'SYSTEM_ADMIN', active: true })
       if (s.includes('/audit-logs')) { calls.push(s); return j(paginated(audits)) }
       return j({})
     })
@@ -55,7 +55,7 @@ describe('AuditLogsPage', () => {
     const spy = vi.spyOn(auditApi, 'page').mockResolvedValue(paginated(audits) as unknown as Awaited<ReturnType<typeof auditApi.page>>)
     vi.spyOn(globalThis, 'fetch').mockImplementation(async (u) => {
       const s = String(u)
-      if (s.includes('/auth/me')) return j({ id: '1', username: 'admin', display_name: 'Admin', role: 'ADMIN', active: true })
+      if (s.includes('/auth/me')) return j({ id: '1', username: 'admin', display_name: 'Admin', role: 'SYSTEM_ADMIN', active: true })
       return j({})
     })
     render(<MemoryRouter><AuthProvider><AuditLogsPage /></AuthProvider></MemoryRouter>)
@@ -69,7 +69,7 @@ describe('AuditLogsPage', () => {
     localStorage.setItem('visionpark.access_token', 'tok')
     renderPage(async (u) => {
       const s = String(u)
-      if (s.includes('/auth/me')) return j({ id: '1', username: 'admin', display_name: 'Admin', role: 'ADMIN', active: true })
+      if (s.includes('/auth/me')) return j({ id: '1', username: 'admin', display_name: 'Admin', role: 'SYSTEM_ADMIN', active: true })
       if (s.includes('/audit-logs')) return j(paginated([]))
       return j({})
     })
@@ -80,7 +80,7 @@ describe('AuditLogsPage', () => {
     localStorage.setItem('visionpark.access_token', 'tok')
     renderPage(async (u) => {
       const s = String(u)
-      if (s.includes('/auth/me')) return j({ id: '1', username: 'admin', display_name: 'Admin', role: 'ADMIN', active: true })
+      if (s.includes('/auth/me')) return j({ id: '1', username: 'admin', display_name: 'Admin', role: 'SYSTEM_ADMIN', active: true })
       if (s.includes('/audit-logs')) return j({ message: 'forbidden', code: 'FORBIDDEN' }, 403)
       return j({})
     })
@@ -92,7 +92,7 @@ describe('AuditLogsPage', () => {
     const calls: string[] = []
     renderPage(async (u) => {
       const s = String(u)
-      if (s.includes('/auth/me')) return j({ id: '1', username: 'admin', display_name: 'Admin', role: 'ADMIN', active: true })
+      if (s.includes('/auth/me')) return j({ id: '1', username: 'admin', display_name: 'Admin', role: 'SYSTEM_ADMIN', active: true })
       if (s.includes('/audit-logs')) {
         calls.push(s)
         if (s.includes('page=1')) {
@@ -114,7 +114,7 @@ describe('AuditLogsPage', () => {
     localStorage.setItem('visionpark.access_token', 'tok')
     renderPage(async (u) => {
       const s = String(u)
-      if (s.includes('/auth/me')) return j({ id: '1', username: 'admin', display_name: 'Admin', role: 'ADMIN', active: true })
+      if (s.includes('/auth/me')) return j({ id: '1', username: 'admin', display_name: 'Admin', role: 'SYSTEM_ADMIN', active: true })
       if (s.includes('/audit-logs')) return j({ message: 'err' }, 500)
       return j({})
     })

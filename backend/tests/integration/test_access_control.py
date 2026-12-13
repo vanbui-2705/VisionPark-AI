@@ -8,18 +8,6 @@ from sqlalchemy.orm import Session
 from app.modules.checkin.lifecycle_models import LifecycleEvent, LifecycleEventType
 from app.modules.checkin.models import ParkingTransaction, TransactionStatus
 from app.modules.lanes.models import AllowedVehicleType, Lane, LaneDirection
-from app.modules.pricing.models import ParkingZone
-
-
-def create_subscription_zone(db_session: Session, building_id: UUID) -> UUID:
-    zone = ParkingZone(
-        building_id=building_id,
-        code=f"TEST-{uuid4().hex[:8]}",
-        name="Test subscription zone",
-    )
-    db_session.add(zone)
-    db_session.flush()
-    return zone.id
 
 
 @pytest.fixture
@@ -288,7 +276,7 @@ def test_access_check_endpoint(
 
 
 def test_checkin_subscription_valid_allows_entry(
-    client: TestClient, operator_token: str, in_lane: Lane, db_session: Session
+    client: TestClient, operator_token: str, in_lane: Lane, db_session: Session, parking_zone
 ):
     """Xe có vé tháng M4 còn hiệu lực được phép vào bãi (ALLOW)."""
     from datetime import UTC, datetime, timedelta
@@ -326,7 +314,7 @@ def test_checkin_subscription_valid_allows_entry(
         building_id=b_id,
         product_id=prod.id,
         vehicle_id=veh.id,
-        zone_id=create_subscription_zone(db_session, b_id),
+        zone_id=parking_zone.id,
         valid_from=datetime.now(UTC) - timedelta(days=1),
         valid_until=datetime.now(UTC) + timedelta(days=29),
         grace_days=3,
@@ -349,7 +337,7 @@ def test_checkin_subscription_valid_allows_entry(
 
 
 def test_checkin_subscription_expired_allowed_as_visitor(
-    client: TestClient, operator_token: str, in_lane: Lane, db_session: Session
+    client: TestClient, operator_token: str, in_lane: Lane, db_session: Session, parking_zone
 ):
     """Xe có vé tháng M4 đã hết hạn vẫn được vào bãi theo dạng vé lượt (BR-07, ALLOW 201)."""
     from datetime import UTC, datetime, timedelta
@@ -387,7 +375,7 @@ def test_checkin_subscription_expired_allowed_as_visitor(
         building_id=b_id,
         product_id=prod.id,
         vehicle_id=veh.id,
-        zone_id=create_subscription_zone(db_session, b_id),
+        zone_id=parking_zone.id,
         valid_from=datetime.now(UTC) - timedelta(days=40),
         valid_until=datetime.now(UTC) - timedelta(days=10),
         grace_days=3,
@@ -410,7 +398,7 @@ def test_checkin_subscription_expired_allowed_as_visitor(
 
 
 def test_checkin_subscription_vehicle_type_mismatch_denied(
-    client: TestClient, operator_token: str, in_lane: Lane, db_session: Session
+    client: TestClient, operator_token: str, in_lane: Lane, db_session: Session, parking_zone
 ):
     """Xe có vé tháng đăng ký loại xe khác với loại xe thực tế vào làn bị từ chối (DENY 403)."""
     from datetime import UTC, datetime, timedelta
@@ -448,7 +436,7 @@ def test_checkin_subscription_vehicle_type_mismatch_denied(
         building_id=b_id,
         product_id=prod.id,
         vehicle_id=veh.id,
-        zone_id=create_subscription_zone(db_session, b_id),
+        zone_id=parking_zone.id,
         valid_from=datetime.now(UTC) - timedelta(days=1),
         valid_until=datetime.now(UTC) + timedelta(days=29),
         grace_days=3,

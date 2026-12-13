@@ -8,8 +8,12 @@ import { DetectionImage } from '../../components/DetectionImage.tsx'
 import { Alert } from '../../components/ui/Alert.tsx'
 import { Button } from '../../components/ui/Button.tsx'
 import { Select } from '../../components/ui/Select.tsx'
+import { can } from '../../lib/permissions.ts'
+import { useAuth } from '../auth/AuthContext.tsx'
 
 export function AlprTestPage() {
+  const { user } = useAuth()
+  const mayPersistDetection = can(user, 'station.use') && can(user, 'detections.read')
   const [file, setFile] = useState<File | null>(null)
   const [preview, setPreview] = useState('')
   const [lanes, setLanes] = useState<Lane[]>([])
@@ -43,7 +47,9 @@ export function AlprTestPage() {
       <div className="scan-hero-copy">
         <span className="scan-kicker">DIAGNOSTICS · ALPR TEST LAB</span>
         <h2>{translate("Kiểm tra ALPR")}</h2>
-        <p>{translate("Gửi ảnh tới provider đang chạy trên backend. Preview không lưu detection hoặc tạo check-in.")}</p>
+        <p>{translate(mayPersistDetection
+          ? "Gửi ảnh tới provider đang chạy trên backend. Preview không lưu detection hoặc tạo check-in."
+          : "Chẩn đoán mô hình ALPR ở chế độ xem trước (không lưu vào lịch sử nhận diện vận hành).")}</p>
       </div>
     </header>
     {error && <Alert variant="error">{error}</Alert>}
@@ -57,7 +63,7 @@ export function AlprTestPage() {
       </div>
       <div className="row-actions">
         <Button variant="primary" loading={loading} disabled={!file || !lane} onClick={() => void run()}>{translate("Chạy nhận diện")}</Button>
-        <Button loading={loading} disabled={!file || !lane || Boolean(result?.detection_id)} onClick={() => void run(true)}>{translate("Lưu kết quả")}</Button>
+        {mayPersistDetection && <Button loading={loading} disabled={!file || !lane || Boolean(result?.detection_id)} onClick={() => void run(true)}>{translate("Lưu kết quả")}</Button>}
       </div>
     </div>
     {file && preview && <div className="card card-polished"><DetectionImage key={preview} src={preview} bbox={bbox ? { x: bbox[0], y: bbox[1], w: bbox[2] - bbox[0], h: bbox[3] - bbox[1] } : null} /></div>}

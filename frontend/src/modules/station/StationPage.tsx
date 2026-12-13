@@ -1,6 +1,6 @@
 import { t as translate } from "../../lib/i18n"
 import { useCallback, useEffect, useRef, useState } from "react";
-import { clearCandidates, confirmDetection, confirmExitDetection, detectFire, getActiveLanes, getRecentHistory, manualCheckIn, prepareExit, type ExitSession, type FireSignalEvent, type PriceContext } from "./api";
+import { clearCandidates, confirmDetection, confirmExitDetection, detectFire, getActiveLanes, getRecentHistory, manualCheckIn, prepareExit, uploadSessionImage, type ExitSession, type FireSignalEvent, type PriceContext } from "./api";
 import { apiClient } from '../../api/client.ts';
 import LaneSelector from "./components/LaneSelector";
 import VideoSelector from "./components/VideoSelector";
@@ -37,6 +37,10 @@ export default function StationPage() {
   const [exitSession, setExitSession] = useState<ExitSession | null>(null);
   const [exitBusy, setExitBusy] = useState(false);
   const [manualPlate, setManualPlate] = useState('');
+  const [manualImageFile, setManualImageFile] = useState<File | null>(null);
+  const manualPlateRef = useRef<HTMLInputElement>(null);
+  const entryPickerRef = useRef<HTMLInputElement>(null);
+  const exitPickerRef = useRef<HTMLInputElement>(null);
   const [useTicketCode, setUseTicketCode] = useState(false);
   const [lostTicket, setLostTicket] = useState(false);
   const [customerClasses, setCustomerClasses] = useState<{ id: string; name: string }[]>([]);
@@ -46,9 +50,11 @@ export default function StationPage() {
   const [ticketKind, setTicketKind] = useState<PriceContext['ticket_kind']>('HOURLY');
   const [zoneId, setZoneId] = useState('');
   const [fireAlert, setFireAlert] = useState<FireSignalEvent | null>(null);
+  const [fireUnavailable, setFireUnavailable] = useState(false);
   const fireRequestBusy = useRef(false);
   const fireIncidentLatched = useRef(false);
   const fireMonitorGeneration = useRef(0);
+  const nextFireAttempt = useRef(0);
   const selectedLane = lanes.find(lane => lane.id === selectedLaneId);
   const scopedLane = selectedLane?.building_id ? selectedLane : undefined;
   const isOut = selectedLane?.direction === 'OUT';
@@ -102,9 +108,16 @@ export default function StationPage() {
   }, [videoUrl]);
   useEffect(() => () => clearCandidates(), []);
   useEffect(() => () => { if (imageUrl) URL.revokeObjectURL(imageUrl); }, [imageUrl]);
+  const resetFireMonitoring = () => {
+    fireMonitorGeneration.current += 1;
+    fireIncidentLatched.current = false;
+    nextFireAttempt.current = 0;
+    setFireAlert(null);
+    setFireUnavailable(false);
+  };
   const changeInput = (mode: 'image' | 'video') => {
     if (confirming.current) return;
-    fireMonitorGeneration.current += 1; fireIncidentLatched.current = false; setFireAlert(null);
+    resetFireMonitoring();
     setInputMode(mode); setImageFile(null); setImageUrl(''); setVideoUrl(''); setVideoName('');
     setTransactionId(null); setEditingPlate(false); setActionError(null);
     setExitSession(null);
@@ -112,7 +125,7 @@ export default function StationPage() {
   };
   const chooseImage = (file: File | null) => {
     if (confirming.current) return;
-    fireMonitorGeneration.current += 1; fireIncidentLatched.current = false; setFireAlert(null);
+    resetFireMonitoring();
     setExitSession(null);
     clearCandidates(); reset(); setTransactionId(null); setEditingPlate(false);
     setImageFile(null); setImageUrl(''); setActionError(null);
@@ -125,7 +138,7 @@ export default function StationPage() {
   };
   const onVideo = (file: File, url: string) => {
     if (confirming.current) { URL.revokeObjectURL(url); return; }
-    fireMonitorGeneration.current += 1; fireIncidentLatched.current = false; setFireAlert(null);
+    resetFireMonitoring();
     if (videoUrl) URL.revokeObjectURL(videoUrl);
     setVideoUrl(url);
     setVideoName(file.name);
@@ -136,12 +149,13 @@ export default function StationPage() {
     reset();
   };
   const monitorFire = useCallback(async (image: Blob) => {
-    if (!selectedLane || fireRequestBusy.current) return;
+    if (!selectedLane || fireRequestBusy.current || Date.now() < nextFireAttempt.current) return;
     fireRequestBusy.current = true;
     const generation = fireMonitorGeneration.current;
     try {
       const events = await detectFire(image, selectedLane.camera_id ?? selectedLane.id, selectedLane.building_id);
       if (generation !== fireMonitorGeneration.current) return;
+      setFireUnavailable(false);
       const event = events.reduce<FireSignalEvent | null>((highest, item) => !highest || item.confidence > highest.confidence ? item : highest, null);
       if (!event) {
         fireIncidentLatched.current = false;
@@ -151,7 +165,9 @@ export default function StationPage() {
       fireIncidentLatched.current = true;
       setFireAlert(event);
     } catch {
-      // Fire monitoring stays isolated from ALPR so a monitor outage cannot block a vehicle.
+      if (generation !== fireMonitorGeneration.current) return;
+      nextFireAttempt.current = Date.now() + 10_000;
+      setFireUnavailable(true);
     } finally {
       fireRequestBusy.current = false;
     }
@@ -176,7 +192,7 @@ export default function StationPage() {
   }, [detect, monitorFire, selectedLaneId, transactionId, inputMode]);
   const changeLane = (laneId: string) => {
     if (confirming.current) return;
-    fireMonitorGeneration.current += 1; fireIncidentLatched.current = false; setFireAlert(null);
+    resetFireMonitoring();
     const nextLane = lanes.find(lane => lane.id === laneId);
     if (nextLane?.building_id !== scopedLane?.building_id || nextLane?.direction === 'OUT') {
       setCustomerClasses([]); setClassId(''); setClassesLoaded(false);
@@ -184,6 +200,7 @@ export default function StationPage() {
     setSelectedLaneId(laneId);
     setExitSession(null);
     setManualPlate('');
+    setManualImageFile(null);
     setUseTicketCode(false);
     setLostTicket(false);
     setEditingPlate(false);
@@ -238,13 +255,50 @@ export default function StationPage() {
     setActionError(null);
     try {
       if (isOut) {
-        const session = await prepareExit(selectedLaneId, manualPlate, undefined, undefined, { useTicketCode, isLostTicket: lostTicket, vehicleTypeOut: vehicleType });
+        let session = await prepareExit(selectedLaneId, manualPlate, undefined, undefined, { useTicketCode, isLostTicket: lostTicket, vehicleTypeOut: vehicleType });
+        if (useTicketCode && manualImageFile) {
+          const exitImageUrl = await uploadSessionImage(
+            session.session_id,
+            'exit',
+            manualImageFile,
+          );
+          session = await prepareExit(
+            selectedLaneId,
+            manualPlate,
+            exitImageUrl,
+            session.session_id,
+            {
+              isLostTicket: lostTicket,
+              vehicleTypeOut: vehicleType,
+            },
+          );
+        }
         setExitSession(session); setTransactionId(session.session_id);
         completePreview();
         return;
       }
       const outcome = await manualCheckIn(selectedLaneId, manualPlate, `manual-${manualKey.current}`, priceContext, useTicketCode);
       setTransactionId(outcome.transactionId);
+      if (useTicketCode && manualImageFile) {
+        try {
+          await uploadSessionImage(
+            outcome.transactionId,
+            'entry',
+            manualImageFile,
+          );
+        } catch {
+          completeConfirm();
+          setActionError({
+            status: 500,
+            code: 'ENTRY_IMAGE_UPLOAD_FAILED',
+            message:
+              'Check-in đã thành công nhưng chưa lưu được ảnh xe vào. ' +
+              'Không tạo lại phiên mới.',
+          });
+          await refreshHistory();
+          return;
+        }
+      }
       completeConfirm();
       await refreshHistory();
     } catch (error) {
@@ -267,17 +321,87 @@ export default function StationPage() {
   const locked = state === 'confirming' || exitBusy;
   const nextVehicle = () => {
     if (confirming.current) return;
-    setExitSession(null); setTransactionId(null); setEditingPlate(false); setManualPlate(''); setLostTicket(false);
+    setExitSession(null); setTransactionId(null); setEditingPlate(false); setManualPlate(''); setManualImageFile(null); setLostTicket(false);
     setActionError(null); manualKey.current = crypto.randomUUID(); clearCandidates(); reset();
+  };
+  const returnToLookup = () => {
+    if (!exitSession || confirming.current) return;
+    setManualPlate(exitSession.ticket_code ?? exitSession.license_plate ?? manualPlate);
+    setUseTicketCode(Boolean(exitSession.ticket_code));
+    setManualImageFile(null);
+    setLostTicket(false);
+    setExitSession(null);
+    setTransactionId(null);
+    setActionError(null);
+    setEditingPlate(false);
+    clearCandidates();
+    reset();
+    requestAnimationFrame(() => manualPlateRef.current?.focus());
   };
   const captureExitImage = () => {
     if (confirming.current) return;
-    setExitSession(null); setTransactionId(null); setActionError(null);
-    setInputMode('image'); setImageFile(null); setImageUrl('');
-    clearCandidates(); reset();
+    exitPickerRef.current?.click();
+  };
+  const attachSessionPhoto = async (
+    direction: 'entry' | 'exit',
+    file: File | null,
+  ) => {
+    if (!file || !exitSession || confirming.current) return;
+    const image = normalizeStationImage(file);
+    if (
+      !image || image.size === 0 || image.size > 5 * 1024 * 1024
+    ) {
+      setActionError({
+        status: 422,
+        code: 'INVALID_IMAGE',
+        message: 'Chỉ chọn ảnh JPEG/PNG không quá 5 MB.',
+      });
+      return;
+    }
+    confirming.current = true;
+    setExitBusy(true);
+    setActionError(null);
+    try {
+      const imageUrl = await uploadSessionImage(
+        exitSession.session_id,
+        direction,
+        image,
+      );
+      const updatedSession = await prepareExit(
+        exitSession.laneId,
+        exitSession.ticket_code ?? exitSession.license_plate ?? '',
+        direction === 'exit'
+          ? imageUrl
+          : (exitSession.exit_image_url ?? undefined),
+        exitSession.session_id,
+        {
+          isLostTicket: exitSession.is_lost_ticket,
+          vehicleTypeOut: exitSession.vehicle_type_out ?? undefined,
+        },
+      );
+      setExitSession(updatedSession);
+    } catch (error) {
+      setActionError(error as ApiError);
+    } finally {
+      confirming.current = false;
+      setExitBusy(false);
+    }
   };
   return <section ref={stationRoot} className="stack scan-page">
+    <input ref={entryPickerRef} type="file" accept="image/jpeg,image/png" style={{ display: 'none' }} onChange={event => {
+      const file = event.target.files?.[0] ?? null;
+      event.target.value = '';
+      void attachSessionPhoto('entry', file);
+    }} />
+    <input ref={exitPickerRef} type="file" accept="image/jpeg,image/png" style={{ display: 'none' }} onChange={event => {
+      const file = event.target.files?.[0] ?? null;
+      event.target.value = '';
+      void attachSessionPhoto('exit', file);
+    }} />
     {fireAlert && <FireAlert event={fireAlert} laneName={selectedLane?.name ?? fireAlert.camera_id} onDismiss={() => setFireAlert(null)} />}
+    {fireUnavailable && <p role="status" className="alert alert-warning station-action-alert">
+      {translate("Giám sát cháy tạm thời gián đoạn. Hệ thống sẽ thử lại khi có khung hình tiếp theo.")}
+    </p>}
     <header className={`scan-hero${exitSession ? ' scan-hero--checkout' : ''}`}>
       <div className="scan-hero-copy">
         <span className="scan-kicker">TRẠM KIỂM SOÁT CỔNG</span>
@@ -330,7 +454,19 @@ export default function StationPage() {
     </div>}
 
     {exitSession ? <div className="grid-2 scan-grid station-checkout-grid">
-      <ExitSummary key={exitSession.session_id} session={exitSession} onBusyChange={busy => { confirming.current = busy; setExitBusy(busy); }} onCompleted={() => { completeConfirm(); void refreshHistory(); }} onNext={nextVehicle} onRequireExitImage={captureExitImage} />
+      <ExitSummary
+        key={`${exitSession.session_id}:${exitSession.check_in_image_url ?? ''}:${exitSession.exit_image_url ?? ''}`}
+        session={exitSession}
+        laneName={selectedLane?.name ?? 'Làn ra'}
+        photoError={actionError?.message}
+        photoBusy={exitBusy}
+        onBusyChange={busy => { confirming.current = busy; setExitBusy(busy); }}
+        onCompleted={() => { completeConfirm(); void refreshHistory(); }}
+        onNext={nextVehicle}
+        onBack={returnToLookup}
+        onRequireExitImage={captureExitImage}
+        onRequireEntryImage={() => entryPickerRef.current?.click()}
+      />
       <ImageComparison entryImage={exitSession.check_in_image_url} exitImage={exitSession.exit_image_url} plate={exitSession.license_plate ?? exitSession.ticket_code ?? 'Không có biển số'} />
     </div> : <div className="grid-2 scan-grid">
       <div className="card scan-video">
@@ -375,14 +511,34 @@ export default function StationPage() {
         <form className="stack" style={{ marginTop: 18, paddingTop: 16, borderTop: "1px solid #ead9bb", gap: 10 }} onSubmit={event => { event.preventDefault(); void confirmManual(); }}>
           <span className="card-kicker">MANUAL OVERRIDE</span>
           <h3 style={{ margin: 0, fontSize: 18, fontWeight: 400 }}>{isOut ? 'Tra phiên xe ra' : translate("Check-in thủ công")}</h3>
-          {scopedLane && <label className="checkbox-row"><input type="checkbox" checked={useTicketCode} onChange={e => { setUseTicketCode(e.target.checked); manualKey.current = crypto.randomUUID(); }} /><span>Dùng mã vé thay biển số (xe đạp)</span></label>}
+          {scopedLane && <label className="checkbox-row"><input type="checkbox" checked={useTicketCode} onChange={e => {
+            setUseTicketCode(e.target.checked);
+            if (e.target.checked) setVehicleType('BICYCLE');
+            setManualPlate('');
+            setManualImageFile(null);
+            manualKey.current = crypto.randomUUID();
+          }} /><span>Dùng mã vé thay biển số (xe đạp)</span></label>}
+          {useTicketCode && <label className="field">
+            <span>{isOut ? 'Ảnh xe đạp lúc ra' : 'Ảnh xe đạp lúc vào'}</span>
+            <input type="file" accept="image/jpeg,image/png" disabled={locked || Boolean(transactionId)} onChange={event => {
+              const file = event.target.files?.[0] ?? null;
+              if (file && (!['image/jpeg', 'image/png'].includes(file.type) || file.size === 0 || file.size > 5 * 1024 * 1024)) {
+                setManualImageFile(null);
+                setActionError({ status: 422, code: 'INVALID_IMAGE', message: 'Chỉ chọn ảnh JPEG/PNG không quá 5 MB.' });
+                return;
+              }
+              setManualImageFile(file);
+              setActionError(null);
+            }} />
+            {manualImageFile && <span className="muted">Đã chọn: {manualImageFile.name}</span>}
+          </label>}
           {isOut && <div className="form-grid">
             <label className="field"><span>Loại xe nhận diện lúc ra</span><select value={vehicleType} onChange={e => setVehicleType(e.target.value)}><option value="CAR">Ô tô</option><option value="MOTORBIKE">Xe máy</option><option value="BICYCLE">Xe đạp</option></select></label>
             <label className="checkbox-row"><input type="checkbox" checked={lostTicket} onChange={e => setLostTicket(e.target.checked)} /><span>Mất vé / thẻ (áp dụng phí mất vé)</span></label>
           </div>}
           <div className="field">
             <label htmlFor="manual-plate">{useTicketCode ? 'Mã vé' : translate("Biển số nhập tay")}</label>
-            <input id="manual-plate" value={manualPlate} placeholder={useTicketCode ? 'BIKE-001' : '29A12345'} disabled={state === 'confirming' || Boolean(transactionId)} onChange={event => { setManualPlate(event.target.value); manualKey.current = crypto.randomUUID(); }} />
+            <input id="manual-plate" ref={manualPlateRef} value={manualPlate} placeholder={useTicketCode ? 'BIKE-001' : '29A12345'} disabled={state === 'confirming' || Boolean(transactionId)} onChange={event => { setManualPlate(event.target.value); manualKey.current = crypto.randomUUID(); }} />
           </div>
           <div className="scan-result-actions" style={{ marginTop: 4 }}>
             <button type="submit" className="btn btn-primary btn-small" disabled={!selectedLaneId || manualPlate.replace(/[^a-z0-9]/gi, '').length < 3 || state === 'detecting' || state === 'reading' || locked || Boolean(transactionId) || (isOut && !mayCheckOut)}>{isOut ? 'Tra xe và tính phí' : translate("Tạo check-in")}</button>

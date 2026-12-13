@@ -8,8 +8,9 @@ biển số thủ công, check-in PARKED, duplicate/idempotency, lịch sử/aud
 Backend chỉ hỗ trợ YOLO/PaddleOCR thật; frontend không còn fixture fallback hay mock API.
 
 Các role hiện hành là SYSTEM_ADMIN, BUILDING_ADMIN, OPERATOR và ACCOUNTANT.
-SYSTEM_ADMIN quản trị toàn hệ thống; BUILDING_ADMIN quản trị dữ liệu/cấu hình trong tòa nhà;
-OPERATOR vận hành Station; ACCOUNTANT đọc dashboard, parking và audit tài chính.
+SYSTEM_ADMIN quản trị toàn hệ thống, tòa nhà, tài khoản, phân quyền và chẩn đoán hạ tầng (không trực tiếp vận hành trạm); BUILDING_ADMIN quản trị dữ liệu/cấu hình trong tòa nhà;
+OPERATOR vận hành Station, lịch sử nhận diện và lịch sử đỗ xe. ACCOUNTANT xem
+Dashboard, lịch sử lượt xe, báo cáo doanh thu và nhật ký tài chính theo phạm vi tòa.
 
 Profile, preferences, notifications và lỗi đã lưu database. Model readiness, video demo thật và
 accuracy/latency benchmark là các mức xác minh riêng.

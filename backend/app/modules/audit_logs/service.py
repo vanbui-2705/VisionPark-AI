@@ -8,6 +8,35 @@ from app.core.middleware import correlation_id_context
 from .models import AuditLog
 
 SENSITIVE_KEY_PARTS = ("password", "secret", "token", "jwt", "hash")
+_FINANCIAL_FIELDS = frozenset(
+    {
+        "amount",
+        "amount_vnd",
+        "exit_time",
+        "fee",
+        "invoice_id",
+        "method",
+        "payment_id",
+        "payment_method",
+        "provider_amount_vnd",
+        "provider_ref",
+        "provider_status",
+        "status",
+        "total",
+        "total_vnd",
+        "transaction_id",
+    }
+)
+
+
+def financial_fields(value: object) -> dict[str, object] | None:
+    if not isinstance(value, dict):
+        return None
+    return {
+        key: item
+        for key, item in value.items()
+        if key in _FINANCIAL_FIELDS and (item is None or isinstance(item, str | int | float))
+    } or None
 
 
 def _redact(value: Any) -> Any:

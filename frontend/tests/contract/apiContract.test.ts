@@ -58,13 +58,19 @@ describe('API Contract Tests — VisionPark Phase 2', () => {
       active: true,
     })
 
-    // SYSTEM_ADMIN has full access
+    // SYSTEM_ADMIN manages system governance and infrastructure, not station operations or histories
     expect(can(makeUser('SYSTEM_ADMIN'), 'dashboard.read')).toBe(true)
+    expect(can(makeUser('SYSTEM_ADMIN'), 'station.use')).toBe(false)
+    expect(can(makeUser('SYSTEM_ADMIN'), 'detections.read')).toBe(false)
+    expect(can(makeUser('SYSTEM_ADMIN'), 'transactions.read')).toBe(false)
     expect(can(makeUser('SYSTEM_ADMIN'), 'operations.report.read')).toBe(true)
     expect(can(makeUser('SYSTEM_ADMIN'), 'users.manage')).toBe(true)
 
     // BUILDING_ADMIN can manage lanes but not system-wide documentation
     expect(can(makeUser('BUILDING_ADMIN'), 'lanes.manage')).toBe(true)
+    expect(can(makeUser('BUILDING_ADMIN'), 'station.use')).toBe(false)
+    expect(can(makeUser('BUILDING_ADMIN'), 'detections.read')).toBe(true)
+    expect(can(makeUser('BUILDING_ADMIN'), 'detections.confirm')).toBe(false)
     expect(can(makeUser('BUILDING_ADMIN'), 'operations.report.read')).toBe(true)
     expect(can(makeUser('BUILDING_ADMIN'), 'docs.read')).toBe(false)
 

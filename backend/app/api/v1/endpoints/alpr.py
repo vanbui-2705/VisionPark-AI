@@ -28,18 +28,20 @@ from app.integrations.storage.paths import media_root
 from app.modules.alpr.confirmation import confirm_detection as confirm_detection_service
 from app.modules.alpr.models import Detection
 from app.modules.alpr.schemas import DetectionConfirmRequest, DetectionResponse
-
-#
-from app.modules.auth.dependencies import require_roles
+from app.modules.auth.dependencies import StationUser, require_roles
 from app.modules.checkin.schemas import CheckInResponse
 from app.modules.lanes.models import Lane, LaneDirection
 from app.modules.users.models import User
 from app.modules.users.schemas import RoleName
 
 router = APIRouter()
-AlprUser = Annotated[
+DetectionReader = Annotated[
     User,
-    Depends(require_roles(RoleName.OPERATOR, RoleName.SYSTEM_ADMIN, RoleName.BUILDING_ADMIN)),
+    Depends(require_roles(RoleName.BUILDING_ADMIN, RoleName.OPERATOR)),
+]
+DetectionRunner = Annotated[
+    User,
+    Depends(require_roles(RoleName.OPERATOR, RoleName.SYSTEM_ADMIN)),
 ]
 
 _DEFAULT_ALPR_FACTORY = get_alpr_service
@@ -58,6 +60,8 @@ def resolve_alpr_service(
 
 @router.post("/detections", response_model=ALPRHTTPResponse)
 async def create_detection(
+    current_user: DetectionRunner,
+    settings: Annotated[Settings, Depends(get_settings)],
     lane_id: str = Form(...),
     image: UploadFile = File(...),
     mode: Literal["preview", "final"] = Form("preview"),
@@ -66,9 +70,27 @@ async def create_detection(
     input_kind: Literal["IMAGE_UPLOAD", "VIDEO_FRAME"] | None = Form(None),
     video_time_ms: int | None = Form(None, ge=0),
     alpr_service: ALPRApplicationService = Depends(resolve_alpr_service),
-    settings: Settings = Depends(get_settings),
-    current_user: AlprUser = None,
 ):
+    parsed_persist: bool | None = None
+    if persist is not None:
+        if isinstance(persist, bool):
+            parsed_persist = persist
+        else:
+            p_lower = str(persist).strip().lower()
+            if p_lower in ("true", "1", "yes", "t"):
+                parsed_persist = True
+            elif p_lower in ("false", "0", "no", "f"):
+                parsed_persist = False
+
+    if current_user.role.name == RoleName.SYSTEM_ADMIN and (
+        parsed_persist is True or mode == "final" or capture_id is not None
+    ):
+        raise AppError(
+            status_code=403,
+            code="FORBIDDEN",
+            message="System administrator can only run non-persistent ALPR diagnostics.",
+        )
+
     # 1. Check định dạng
     if image.content_type not in ["image/jpeg", "image/png"]:
         raise AppError(
@@ -78,13 +100,6 @@ async def create_detection(
         )
 
     image_bytes = await image.read(settings.upload_max_bytes + 1)
-
-    if len(image_bytes) > settings.upload_max_bytes:
-        raise AppError(
-            status_code=422,
-            code="FILE_TOO_LARGE",
-            message="Image exceeds the configured upload size limit.",
-        )
 
     actual_type = (
         "image/png"
@@ -98,6 +113,15 @@ async def create_detection(
             status_code=422,
             code="INVALID_FORMAT",
             message="Image content must match JPEG/PNG content type.",
+        )
+
+    # 2. Check dung lượng
+    MAX_SIZE = settings.upload_max_bytes
+    if len(image_bytes) > MAX_SIZE:
+        raise AppError(
+            status_code=422,
+            code="FILE_TOO_LARGE",
+            message="Kích thước ảnh vượt quá giới hạn 5MB cho phép.",
         )
 
     # 3. Decode bằng OpenCV để chặn file hỏng
@@ -114,17 +138,6 @@ async def create_detection(
         ) from None
 
     try:
-        parsed_persist: bool | None = None
-        if persist is not None:
-            if isinstance(persist, bool):
-                parsed_persist = persist
-            else:
-                p_lower = str(persist).strip().lower()
-                if p_lower in ("true", "1", "yes", "t"):
-                    parsed_persist = True
-                elif p_lower in ("false", "0", "no", "f"):
-                    parsed_persist = False
-
         if capture_id and parsed_persist is False:
             raise AppError(
                 status_code=422,
@@ -271,7 +284,7 @@ async def alpr_ready_health(
 @router.get("/media/{image_key}")
 async def get_detection_image(
     image_key: str,
-    current_user: AlprUser,
+    current_user: DetectionReader,
     db: Annotated[Session, Depends(get_db)],
     settings: Annotated[Settings, Depends(get_settings)],
 ):
@@ -299,6 +312,7 @@ async def get_detection_image(
 @router.get("/detections", response_model=list[DetectionResponse] | dict)
 def get_detection_history(
     request: Request,
+    current_user: DetectionReader,
     lane_id: UUID | None = None,
     skip: int = Query(0, ge=0),
     limit: int = Query(50, ge=1, le=200),
@@ -315,8 +329,6 @@ def get_detection_history(
     from_time: Annotated[datetime | None, Query(alias="from")] = None,
     to_time: Annotated[datetime | None, Query(alias="to")] = None,
     db: Session = Depends(get_db),
-    # Yêu cầu phải đăng nhập mới xem được lịch sử
-    current_user: AlprUser = None,
 ):
     """API lấy danh sách lịch sử nhận diện (có phân trang và lọc theo làn)."""
     del current_user
@@ -404,8 +416,8 @@ def get_detection_history(
 @router.get("/detections/{detection_id}", response_model=DetectionResponse)
 def get_detection(
     detection_id: UUID,
+    current_user: DetectionReader,
     db: Session = Depends(get_db),
-    current_user: AlprUser = None,
 ):
     detection = db.get(Detection, detection_id)
     if detection is None:
@@ -419,10 +431,9 @@ def get_detection(
 def confirm_detection(
     detection_id: UUID,
     payload: DetectionConfirmRequest,
+    current_user: StationUser,
     idempotency_key: Annotated[str | None, Header(alias="Idempotency-Key")] = None,
     db: Session = Depends(get_db),
-    # Station operators and technicians may confirm detections.
-    current_user: AlprUser = None,
 ):
     """Confirm or correct a detected plate for an authorized Station user."""
     detection = db.scalar(select(Detection).where(Detection.id == detection_id))
@@ -440,50 +451,50 @@ def confirm_detection(
 
 @router.post("/fire-detection", response_model=list[FireSignalEvent])
 async def detect_fire_smoke(
+    current_user: StationUser,
+    settings: Annotated[Settings, Depends(get_settings)],
     camera_id: str = Form(...),
     image: UploadFile = File(...),
     building_id: str | None = Form(None),
     zone_code: str | None = Form(None),
     demo_mode: bool = Form(False),
     request: Request = None,
-    settings: Settings = Depends(get_settings),
-    current_user: AlprUser = None,
 ):
     """API phat hien Khoi va Lua tu camera an ninh giam sat bai xe (SPEC-AI-03)."""
-    fire_runtime = getattr(request.app.state, "fire_runtime", None) if request else None
-    if fire_runtime is None:
-        raise AppError(
-            status_code=503,
-            code="FIRE_RUNTIME_NOT_READY",
-            message="He thong phat hien hoa hoan chua san sang.",
-        )
     if demo_mode and settings.environment == "production":
         raise AppError(
             status_code=403,
             code="DEMO_MODE_DISABLED",
             message="Demo mode is unavailable in production.",
         )
-    scoped_building = getattr(request.state, "building_id", None) if request else None
-    if scoped_building is not None:
-        if building_id is not None and building_id != str(scoped_building):
-            raise AppError(
-                status_code=403,
-                code="BUILDING_ACCESS_DENIED",
-                message="The account has no access to this building.",
-            )
-        building_id = str(scoped_building)
     image_bytes = await image.read(settings.upload_max_bytes + 1)
-    if not image_bytes or len(image_bytes) > settings.upload_max_bytes:
+    if len(image_bytes) > settings.upload_max_bytes:
         raise AppError(
             status_code=422,
-            code="INVALID_IMAGE_SIZE",
-            message="Image exceeds the configured upload size limit or is empty.",
+            code="FILE_TOO_LARGE",
+            message="Image exceeds the configured upload size limit.",
         )
-    return await run_in_threadpool(
-        fire_runtime.process_frame,
-        image_bytes,
-        camera_id,
-        building_id=building_id,
-        zone_code=zone_code,
-        settings={"temporal_debounce_frames": 1} if demo_mode else None,
-    )
+    fire_runtime = getattr(request.app.state, "fire_runtime", None) if request else None
+    try:
+        if fire_runtime is None:
+            raise ALPRNotReadyError("Fire runtime is not configured.")
+        return await run_in_threadpool(
+            fire_runtime.process_frame,
+            image_bytes,
+            camera_id,
+            building_id=building_id,
+            zone_code=zone_code,
+            settings={"temporal_debounce_frames": 1} if demo_mode else None,
+        )
+    except ALPRNotReadyError as exc:
+        raise AppError(
+            status_code=503,
+            code="FIRE_RUNTIME_NOT_READY",
+            message="Hệ thống giám sát cháy chưa sẵn sàng.",
+        ) from exc
+    except ALPRInvalidImageError as exc:
+        raise AppError(
+            status_code=422,
+            code="INVALID_IMAGE",
+            message="Không đọc được ảnh giám sát cháy.",
+        ) from exc

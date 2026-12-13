@@ -4,7 +4,13 @@ from app.modules.users.schemas import RoleName
 
 ROLE_PERMISSIONS = {
     RoleName.SYSTEM_ADMIN: frozenset(
-        {"manage_buildings", "manage_users", "view_revenue", "view_settings", "copy_settings"}
+        {
+            "manage_buildings",
+            "manage_users",
+            "view_revenue",
+            "view_settings",
+            "copy_settings",
+        }
     ),
     RoleName.BUILDING_ADMIN: frozenset(
         {
@@ -17,7 +23,7 @@ ROLE_PERMISSIONS = {
             "view_revenue",
         }
     ),
-    RoleName.OPERATOR: frozenset({"view_settings", "override_barrier"}),
+    RoleName.OPERATOR: frozenset({"view_settings", "override_barrier", "operate_station"}),
     RoleName.ACCOUNTANT: frozenset({"view_settings", "view_revenue"}),
 }
 

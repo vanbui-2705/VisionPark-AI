@@ -17,6 +17,7 @@ const TABS = ['Overview', 'Media', 'Audit', 'Raw Data'] as const
 export function DetectionDetailPage() {
   const { user } = useAuth()
   const mayReadAudit = can(user, 'audit.read')
+  const mayReadRawData = can(user, 'alpr.read')
   const { id } = useParams()
   const [d, setD] = useState<Detection | null>(null)
   const [err, setErr] = useState<string | null>(null)
@@ -48,7 +49,7 @@ export function DetectionDetailPage() {
       </section>
 
       <div className="detail-tabs">
-        {TABS.filter((t) => t !== 'Audit' || mayReadAudit).map((t) => (
+        {TABS.filter((t) => (t !== 'Audit' || mayReadAudit) && (t !== 'Raw Data' || mayReadRawData)).map((t) => (
           <button type="button" key={t} className={t === tab ? 'is-active' : ''} onClick={() => setTab(t)}>{t}</button>
         ))}
       </div>
@@ -99,7 +100,7 @@ export function DetectionDetailPage() {
           {audit.length === 0 ? <p className="muted">{translate("Chưa có bản ghi audit cho detection này.")}</p> : <ul className="role-permission-list" style={{ marginTop: 0 }}>{audit.map((a) => <li key={a.id} className="role-permission-row"><span className="data-time">{new Date((a as unknown as { time?: string }).time ?? 0).toLocaleString('vi-VN')}</span><b>{a.actor}</b><span>{a.action}</span><code>{a.resource}</code></li>)}</ul>}
         </section>
       )}
-      {tab === 'Raw Data' && <section className="utility-panel"><div className="utility-panel-head"><div><span className="utility-section-kicker">RAW PAYLOAD</span><h3>API JSON</h3></div></div><pre className="code-block" style={{ margin: 0 }}>{JSON.stringify(d, null, 2)}</pre></section>}
+      {tab === 'Raw Data' && mayReadRawData && <section className="utility-panel"><div className="utility-panel-head"><div><span className="utility-section-kicker">RAW PAYLOAD</span><h3>API JSON</h3></div></div><pre className="code-block" style={{ margin: 0 }}>{JSON.stringify(d, null, 2)}</pre></section>}
       <div className="row-actions"><Link to="/detections" className="btn">{translate("Quay lại lịch sử")}</Link><Button onClick={() => window.history.back()}>{translate("Mở lại trang trước")}</Button></div>
     </div>
   )

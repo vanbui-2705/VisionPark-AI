@@ -1,31 +1,23 @@
 # RBAC
 
-Quyền `buildings.manage` chỉ dành cho `SYSTEM_ADMIN`: mở `/admin/buildings`, xem/tạo tòa nhà và bật/tắt trạng thái. Dashboard của vai trò này dùng dữ liệu toàn hệ thống; dashboard vận hành của các vai trò khác không gọi API quản trị tòa nhà để thực hiện thao tác ghi.
+Frontend lấy vai trò từ `GET /api/v1/auth/me`. Menu, route và chức năng con dùng
+`can()` với `PERMISSION_MATRIX` trong `src/lib/permissions.ts`. Khi thiếu quyền,
+`PermissionGuard` hiển thị trang 403 của ứng dụng. Backend xác thực độc lập và lọc
+dữ liệu theo tòa nhà đã gán.
 
-Nguồn: `src/lib/permissions.ts` (`PERMISSION_MATRIX` + `can()`), `src/layouts/AppShell.tsx`, `src/app/router.tsx`.
+Quyền `buildings.manage` chỉ dành cho `SYSTEM_ADMIN`: mở `/admin/buildings`, xem và tạo tòa nhà, quản lý tài khoản quản trị tòa nhà và bật/tắt trạng thái.
 
-- Roles hiện hành: `SYSTEM_ADMIN`, `BUILDING_ADMIN`, `OPERATOR`, `ACCOUNTANT` (derive từ `GET /api/v1/auth/me`).
-- Sidebar lọc bằng `can(user, perm)` — không `role ===` rải rác.
-- `PermissionGuard` render `ForbiddenPage` (403) khi role thiếu quyền; `AdminGuard` chỉ còn
-  cho các trang system-only như role matrix, test lab và docs nội bộ.
-- OPERATOR vận hành Station/check-in, đọc detection, parking và lanes; không đọc audit hay quản trị users/lanes.
-- ACCOUNTANT đọc dashboard, parking và audit; không check-in hoặc xem detection.
+- `SYSTEM_ADMIN` quản trị hệ thống, tòa nhà, người dùng, phân quyền, báo cáo, audit, Error Center và chẩn đoán hạ tầng ALPR/hệ thống. Vai trò này xem cấu hình làn và **không** thực hiện vận hành trạm (`Quét biển số`, `Lịch sử nhận diện`, `Lịch sử đỗ xe`).
+- `BUILDING_ADMIN` quản lý làn, cấu hình bãi, biểu phí, vé và nhân viên trong tòa. Vai trò này xem lịch sử nhận diện, lịch sử đỗ xe, audit và Error Center theo tòa. Quyền xử lý hóa đơn và sự cố theo phạm vi tòa dùng các API riêng.
+- `OPERATOR` vận hành Station (`Quét biển số`, check-in/check-out), xem lịch sử nhận diện, lịch sử đỗ xe và thông tin làn.
+- `ACCOUNTANT` xem Dashboard, đối soát lượt xe và tra cứu nhật ký tài chính. `/admin/m5` cung cấp số liệu doanh thu, ca tiền mặt, CSV và PDF chỉ đọc theo tòa.
 
-Không fake role ở client; quyền thực thi ở backend.
+`station.use`, `detections.confirm`, `checkin.create` và `checkout.create` chỉ dành cho
+Operator. Các API vận hành của Station dùng quyền backend `operate_station`.
+`finance.report.read` khớp với `view_revenue`. `operations.report.read` mở các phần
+giám sát sức chứa và thiết bị cho System Admin và Building Admin.
 
-`PERMISSION_MATRIX` trong `src/lib/permissions.ts` là cấu hình quyền của frontend; `can()` đọc trực tiếp ma trận này. `PermissionGuard` bảo vệ route theo từng quyền, kể cả dashboard/audit/ALPR/system. Backend kiểm tra role ở từng API; ma trận frontend không thay thế kiểm tra đó. Admin được quản lý users/roles/lanes. Operator chỉ đọc lane, không thêm/sửa/deactivate.
-
-M1 thêm `BUILDING_ADMIN` với membership tòa nhà được xác thực ở backend. Vai trò này được đọc
-dữ liệu tòa nhà và ghi cấu hình giá/vé, hóa đơn và thanh toán trong tòa nhà đó.
-SYSTEM_ADMIN tạo tòa nhà và quản lý tài khoản BUILDING_ADMIN. BUILDING_ADMIN xem,
-tạo, sửa và thu hồi phiên của OPERATOR và ACCOUNTANT trong tòa nhà của mình.
-Thay đổi membership làm mất hiệu lực token cũ. Callback thanh toán xác thực bằng chữ ký.
-
-Phase 4 thêm checkout.create cho OPERATOR, SYSTEM_ADMIN và BUILDING_ADMIN, khớp
-require_roles ở API checkout. ACCOUNTANT không được thu tiền/cho xe ra.
-Luồng OUT không tự gọi payment API riêng; CASH đi qua endpoint checkout.
-
-`operations.report.read` bảo vệ `/admin/m5` và mục “Báo cáo vận hành” trên sidebar.
-Quyền này dành cho SYSTEM_ADMIN và BUILDING_ADMIN; ACCOUNTANT chỉ có dashboard tổng quan.
-SYSTEM_ADMIN không ghi lane trực tiếp vì API lane mutation yêu cầu BUILDING_ADMIN có tenant
-context.
+`SYSTEM_ADMIN` tạo tòa nhà và quản lý tài khoản `BUILDING_ADMIN`. `BUILDING_ADMIN` xem,
+tạo, sửa và thu hồi phiên của `OPERATOR` và `ACCOUNTANT` trong tòa nhà của mình.
+Thay đổi quyền hoặc phạm vi tòa nhà làm mất hiệu lực phiên đăng nhập cũ. Xem các
+đường dẫn và điều kiện truy cập trong `ROUTES.md`.

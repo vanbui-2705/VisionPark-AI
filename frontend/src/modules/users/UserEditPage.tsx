@@ -11,6 +11,7 @@ import { Select } from '../../components/ui/Select.tsx'
 import { Button } from '../../components/ui/Button.tsx'
 import { useUnsavedGuard } from '../../hooks/useUnsavedGuard.ts'
 import { useAuth } from '../auth/AuthContext.tsx'
+import { buildUserUpdate } from './editUser.ts'
 
 export function UserEditPage() {
   const { id } = useParams<{ id: string }>()
@@ -28,12 +29,8 @@ export function UserEditPage() {
   const [ok, setOk] = useState<string | null>(null)
   const [loading, setLoading] = useState(true)
 
-  const dirty = !!user && (
-    displayName !== (user.display_name ?? '') ||
-    email !== (user.email ?? '') ||
-    role !== user.role ||
-    active !== user.active || !!password
-  )
+  const patch = user ? buildUserUpdate(user, { display_name: displayName, email, role, active }, password) : {}
+  const dirty = Object.keys(patch).length > 0
   useUnsavedGuard(dirty)
 
   useEffect(() => {
@@ -44,13 +41,16 @@ export function UserEditPage() {
   const onSave = async (e: React.FormEvent) => {
     e.preventDefault()
     setErr(null); setOk(null)
+    if (!id || !dirty) return
     if (password && password.length < 8) { setErr(translate("Mật khẩu tối thiểu 8 ký tự.")); return }
     setSaving(true)
     try {
-      const updated = await usersApi.patch(id!, { display_name: displayName.trim(), email: email.trim() || null, role, active, ...(password ? { password } : {}) })
+      const updated = await usersApi.patch(id, patch)
       setUser(updated)
       setDisplayName(updated.display_name)
       setEmail(updated.email ?? '')
+      setRole(updated.role)
+      setActive(updated.active)
       setPassword('')
       setOk(translate("Đã lưu."))
     } catch (e2: unknown) { setErr(e2 instanceof Error ? e2.message : translate("Lưu thất bại")) }
@@ -59,6 +59,7 @@ export function UserEditPage() {
 
   if (loading) return <div className="spinner">{translate("Đang tải...")}</div>
   if (!user) return <Alert variant="error">{err ?? translate("Không tìm thấy")}</Alert>
+  const roleOptions = allowedRoles.length ? allowedRoles : [user.role]
 
   return (
     <div>
@@ -71,8 +72,8 @@ export function UserEditPage() {
         <Input label={translate("Tên hiển thị *")} value={displayName} onChange={(e) => setDisplayName(e.target.value)} />
         <Input label="Email" value={email} onChange={(e) => setEmail(e.target.value)} />
         <Input label={translate("Mật khẩu mới (để trống nếu giữ nguyên)")} type="password" autoComplete="new-password" value={password} minLength={8} maxLength={128} onChange={(e) => setPassword(e.target.value)} />
-        <Select label={translate("Vai trò")} value={role} disabled={allowedRoles.length < 2} onChange={(e) => setRole(e.target.value as ManagedUser['role'])}>
-          {allowedRoles.map(option => <option key={option} value={option}>{USER_ROLE_LABELS[option]}</option>)}
+        <Select label={translate("Vai trò")} value={role} disabled={roleOptions.length < 2} onChange={(e) => setRole(e.target.value as ManagedUser['role'])}>
+          {roleOptions.map(option => <option key={option} value={option}>{USER_ROLE_LABELS[option]}</option>)}
         </Select>
         <label style={{ display: 'flex', gap: 6, alignItems: 'center', marginBottom: 12 }}>
           <input type="checkbox" checked={active} onChange={(e) => setActive(e.target.checked)} />

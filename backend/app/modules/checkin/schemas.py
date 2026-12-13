@@ -63,28 +63,32 @@ class AccessCheckResponse(BaseModel):
     details: dict | None = None
 
 
-class ParkingTransactionResponse(BaseModel):
+class ParkingTransactionSummary(BaseModel):
     model_config = ConfigDict(from_attributes=True, populate_by_name=True)
 
     id: UUID
     license_plate: str | None = None
-    original_ai_plate: str | None = None
     normalized_plate: str | None = None
     ticket_code: str | None = None
     vehicle_type: str = "CAR"
     status: TransactionStatus
+    building_id: UUID | None = None
+    check_in_time: datetime
+    exit_time: datetime | None = None
+    fee: float | None = None
+    ticket_product_id: UUID | None = None
+    created_at: datetime
+
+
+class ParkingTransactionResponse(ParkingTransactionSummary):
+    original_ai_plate: str | None = None
     lane_id: UUID
     exit_lane_id: UUID | None = None
-    building_id: UUID | None = None
     lane_name: str | None = Field(default=None, validation_alias="lane_snapshot_name")
     lane_direction: str | None = Field(default=None, validation_alias="lane_snapshot_direction")
     detection_id: UUID | None = None
     image_url: str | None = None
     confidence: float | None = None
-    check_in_time: datetime
-    exit_time: datetime | None = None
-    fee: float | None = None
-    ticket_product_id: UUID | None = None
     check_in_operator_id: UUID | None = None
     check_in_operator_name: str | None = Field(
         default=None, validation_alias="operator_snapshot_name"
@@ -92,7 +96,6 @@ class ParkingTransactionResponse(BaseModel):
     source: str
     is_manual_override: bool
     notes: str | None = None
-    created_at: datetime
 
 
 class PaginatedParkingTransactions(BaseModel):

@@ -1,5 +1,9 @@
 import pytest
 from fastapi.testclient import TestClient
+from sqlalchemy import select
+
+from app.alpr.errors import ALPRDependencyError
+from app.modules.operations.models import ErrorEvent
 
 
 @pytest.mark.parametrize(
@@ -68,3 +72,27 @@ def test_cors_exposes_correlation_id(client):
     response = client.get("/health/live", headers={"Origin": "http://localhost:5173"})
     assert response.headers["access-control-allow-origin"] == "http://localhost:5173"
     assert "X-Correlation-ID" in response.headers["access-control-expose-headers"]
+
+
+def test_fire_runtime_outage_is_reported_without_persisting_each_frame(
+    client, db_session, operator_headers, monkeypatch
+):
+    class UnavailableFireRuntime:
+        def process_frame(self, *args, **kwargs):
+            raise ALPRDependencyError("private model path")
+
+    monkeypatch.setattr(client.app.state, "fire_runtime", UnavailableFireRuntime())
+    for _ in range(2):
+        response = client.post(
+            "/api/v1/alpr/fire-detection",
+            headers=operator_headers,
+            data={"camera_id": "entry"},
+            files={"image": ("frame.jpg", b"frame", "image/jpeg")},
+        )
+        assert response.status_code == 503
+        assert response.json()["code"] == "FIRE_RUNTIME_NOT_READY"
+        assert "private model path" not in response.text
+    assert (
+        db_session.scalar(select(ErrorEvent.id).where(ErrorEvent.code == "FIRE_RUNTIME_NOT_READY"))
+        is None
+    )
