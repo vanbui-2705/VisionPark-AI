@@ -6,8 +6,9 @@ from sqlalchemy.orm import Session
 
 from app.core.errors import AppError
 from app.core.security import hash_password
+from app.database.tenant import requested_building
 from app.modules.audit_logs.service import log_action
-from app.modules.buildings.models import DEFAULT_BUILDING_ID, Building, UserBuilding
+from app.modules.buildings.models import Building, UserBuilding
 from app.modules.users.models import User
 from app.modules.users.repository import UserRepository
 from app.modules.users.schemas import (
@@ -17,6 +18,11 @@ from app.modules.users.schemas import (
     UserPublic,
     UserUpdate,
 )
+
+_MANAGED_ROLES = {
+    RoleName.SYSTEM_ADMIN: frozenset({RoleName.BUILDING_ADMIN}),
+    RoleName.BUILDING_ADMIN: frozenset({RoleName.OPERATOR, RoleName.ACCOUNTANT}),
+}
 
 
 def assigned_building_id(session: Session, user: User) -> UUID | None:
@@ -50,22 +56,36 @@ class UserManagementService:
         self.session = session
         self.repo = UserRepository(session)
 
-    def get(self, user_id: UUID) -> User:
-        user = self.repo.get_by_id(user_id)
+    def list(
+        self, actor: User, q: str | None, role: RoleName | None, active: bool | None
+    ) -> list[ManagedUserPublic]:
+        roles = _MANAGED_ROLES.get(actor.role.name, frozenset())
+        if role is not None:
+            roles = roles & {role}
+        return [self._to_managed_user(user) for user in self.repo.list(q, roles, active)]
+
+    def _get(self, user_id: UUID, *, for_update: bool = False) -> User:
+        user = self.repo.get_by_id(user_id, for_update=for_update)
         if user is None:
             raise AppError(status_code=404, code="NOT_FOUND", message="User not found.")
         return user
 
-    def create(self, payload: UserCreate, actor: User | None) -> ManagedUserPublic:
-        self._authorize_role(actor, payload.role)
-        scope = self.session.info.get("building_id")
-        if scope is not None and payload.building_id is not None:
+    def get_managed(self, user_id: UUID, actor: User, *, for_update: bool = False) -> User:
+        user = self._get(user_id, for_update=for_update)
+        self._require_managed_role(actor, user.role.name)
+        return user
+
+    def create(self, payload: UserCreate, actor: User) -> ManagedUserPublic:
+        self._require_managed_role(actor, payload.role)
+        if actor.role.name == RoleName.BUILDING_ADMIN and payload.building_id is not None:
             raise AppError(
                 status_code=403,
                 code="BUILDING_ACCESS_DENIED",
                 message="Staff building is resolved from your account.",
             )
-        building_id = scope or payload.building_id or DEFAULT_BUILDING_ID
+        building_id = requested_building(self.session, actor, payload.building_id)
+        if building_id is None:
+            raise AppError(status_code=422, code="BUILDING_REQUIRED", message="Select a building.")
         building = self.session.get(Building, building_id)
         if building is None or not building.is_active:
             raise AppError(status_code=404, code="NOT_FOUND", message="Active building not found.")
@@ -105,28 +125,9 @@ class UserManagementService:
         return self._to_managed_user(user)
 
     def update(self, user_id: UUID, payload: UserUpdate, actor: User) -> ManagedUserPublic:
-        user = self.get(user_id)
+        user = self._get(user_id, for_update=True)
         values = payload.model_dump(exclude_unset=True)
         access_change = any(key in values for key in ("role", "active", "password"))
-        if (
-            actor.role.name == RoleName.BUILDING_ADMIN
-            and user.id != actor.id
-            and user.role.name not in {RoleName.OPERATOR, RoleName.ACCOUNTANT}
-        ):
-            raise AppError(
-                status_code=403,
-                code="FORBIDDEN",
-                message="Building administrators manage staff accounts only.",
-            )
-        if actor.role.name == RoleName.BUILDING_ADMIN and access_change:
-            if user.role.name not in {RoleName.OPERATOR, RoleName.ACCOUNTANT}:
-                raise AppError(
-                    status_code=403,
-                    code="FORBIDDEN",
-                    message="Building administrators manage staff accounts only.",
-                )
-            if "role" in values:
-                self._authorize_role(actor, values["role"])
         if user.id == actor.id and (
             values.get("active") is False
             or ("role" in values and values["role"].value != actor.role.name)
@@ -136,6 +137,10 @@ class UserManagementService:
                 code="SELF_ACCESS_CHANGE",
                 message="You cannot disable or demote your own administrator account.",
             )
+        if user.id != actor.id or access_change:
+            self._require_managed_role(actor, user.role.name)
+        if "role" in values:
+            self._require_managed_role(actor, values["role"])
         if values.get("email"):
             existing = self.repo.get_by_email(values["email"])
             if existing and existing.id != user.id:
@@ -191,13 +196,10 @@ class UserManagementService:
         self.session.refresh(user)
 
     @staticmethod
-    def _authorize_role(actor: User | None, role: RoleName):
-        if actor is None or (
-            actor.role.name == RoleName.BUILDING_ADMIN
-            and role not in {RoleName.OPERATOR, RoleName.ACCOUNTANT}
-        ):
+    def _require_managed_role(actor: User, role: str) -> None:
+        if role not in _MANAGED_ROLES.get(actor.role.name, frozenset()):
             raise AppError(
                 status_code=403,
                 code="FORBIDDEN",
-                message="Only system administrators provision management accounts.",
+                message="You cannot manage accounts with this role.",
             )

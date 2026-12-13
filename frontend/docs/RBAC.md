@@ -17,8 +17,9 @@ Không fake role ở client; quyền thực thi ở backend.
 
 M1 thêm `BUILDING_ADMIN` với membership tòa nhà được xác thực ở backend. Vai trò này được đọc
 dữ liệu tòa nhà và ghi cấu hình giá/vé, hóa đơn và thanh toán trong tòa nhà đó.
-SYSTEM_ADMIN tạo tòa nhà và gán membership cho tài khoản. Thay đổi membership làm mất
-hiệu lực token cũ. Callback thanh toán xác thực bằng chữ ký thay vì bearer token.
+SYSTEM_ADMIN tạo tòa nhà và quản lý tài khoản BUILDING_ADMIN. BUILDING_ADMIN xem,
+tạo, sửa và thu hồi phiên của OPERATOR và ACCOUNTANT trong tòa nhà của mình.
+Thay đổi membership làm mất hiệu lực token cũ. Callback thanh toán xác thực bằng chữ ký.
 
 Phase 4 thêm checkout.create cho OPERATOR, SYSTEM_ADMIN và BUILDING_ADMIN, khớp
 require_roles ở API checkout. ACCOUNTANT không được thu tiền/cho xe ra.
@@ -27,4 +28,4 @@ Luồng OUT không tự gọi payment API riêng; CASH đi qua endpoint checkout
 `operations.report.read` bảo vệ `/admin/m5` và mục “Báo cáo vận hành” trên sidebar.
 Quyền này dành cho SYSTEM_ADMIN và BUILDING_ADMIN; ACCOUNTANT chỉ có dashboard tổng quan.
 SYSTEM_ADMIN không ghi lane trực tiếp vì API lane mutation yêu cầu BUILDING_ADMIN có tenant
-context; frontend phản ánh đúng giới hạn này. BUILDING_ADMIN được quản lý users trong tòa nhà.
+context.

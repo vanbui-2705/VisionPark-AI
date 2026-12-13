@@ -3,16 +3,20 @@ import { useEffect, useState } from 'react'
 import { useNavigate, useParams } from 'react-router-dom'
 import { usersApi } from '../../api/services.ts'
 import type { ManagedUser } from '../../api/domain.ts'
+import { managedUserRoles, USER_ROLE_LABELS } from '../../lib/permissions.ts'
 import { Breadcrumb } from '../../components/ui/Breadcrumb.tsx'
 import { Alert } from '../../components/ui/Alert.tsx'
 import { Input } from '../../components/ui/Input.tsx'
 import { Select } from '../../components/ui/Select.tsx'
 import { Button } from '../../components/ui/Button.tsx'
 import { useUnsavedGuard } from '../../hooks/useUnsavedGuard.ts'
+import { useAuth } from '../auth/AuthContext.tsx'
 
 export function UserEditPage() {
   const { id } = useParams<{ id: string }>()
   const nav = useNavigate()
+  const { user: actor } = useAuth()
+  const allowedRoles = managedUserRoles(actor)
   const [user, setUser] = useState<ManagedUser | null>(null)
   const [displayName, setDisplayName] = useState('')
   const [email, setEmail] = useState('')
@@ -67,11 +71,8 @@ export function UserEditPage() {
         <Input label={translate("Tên hiển thị *")} value={displayName} onChange={(e) => setDisplayName(e.target.value)} />
         <Input label="Email" value={email} onChange={(e) => setEmail(e.target.value)} />
         <Input label={translate("Mật khẩu mới (để trống nếu giữ nguyên)")} type="password" autoComplete="new-password" value={password} minLength={8} maxLength={128} onChange={(e) => setPassword(e.target.value)} />
-        <Select label={translate("Vai trò")} value={role} onChange={(e) => setRole(e.target.value as ManagedUser['role'])}>
-          <option value="SYSTEM_ADMIN">SYSTEM_ADMIN — Quản trị hệ thống</option>
-          <option value="BUILDING_ADMIN">BUILDING_ADMIN — Quản trị tòa nhà</option>
-          <option value="OPERATOR">OPERATOR — Vận hành</option>
-          <option value="ACCOUNTANT">ACCOUNTANT — Kế toán</option>
+        <Select label={translate("Vai trò")} value={role} disabled={allowedRoles.length < 2} onChange={(e) => setRole(e.target.value as ManagedUser['role'])}>
+          {allowedRoles.map(option => <option key={option} value={option}>{USER_ROLE_LABELS[option]}</option>)}
         </Select>
         <label style={{ display: 'flex', gap: 6, alignItems: 'center', marginBottom: 12 }}>
           <input type="checkbox" checked={active} onChange={(e) => setActive(e.target.checked)} />

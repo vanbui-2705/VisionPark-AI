@@ -209,6 +209,75 @@ def test_building_admin_manages_staff_but_cannot_escalate_or_cross_building(
     assert audit.old_value["role"] == "OPERATOR" and audit.new_value["role"] == "ACCOUNTANT"
 
 
+def test_building_admin_can_revoke_only_local_staff_sessions(client, building_admin):
+    building_id, headers, system = building_admin
+    password = "staff-test-password"
+    for role in ("OPERATOR", "ACCOUNTANT"):
+        username = f"revoke-{role.lower()}"
+        created = client.post(
+            "/api/v1/users",
+            json={
+                "username": username,
+                "display_name": username,
+                "password": password,
+                "role": role,
+            },
+            headers=headers,
+        )
+        assert created.status_code == 201, created.text
+        staff_headers = auth(client, username, password)
+        revoked = client.post(
+            f"/api/v1/users/{created.json()['id']}/revoke-sessions", headers=headers
+        )
+        assert revoked.status_code == 200, revoked.text
+        assert client.get("/api/v1/auth/me", headers=staff_headers).status_code == 401
+
+    peer = client.post(
+        f"/api/v1/buildings/{building_id}/admins",
+        json={"username": "admin-peer", "display_name": "Peer admin"},
+        headers=system,
+    )
+    assert peer.status_code == 201, peer.text
+    response = client.post(
+        f"/api/v1/users/{peer.json()['user']['id']}/revoke-sessions", headers=headers
+    )
+    assert response.status_code == 403
+    assert response.json()["code"] == "FORBIDDEN"
+
+    _, temporary, other_headers = provision(client, system, "OTHER")
+    response = client.post(
+        "/api/v1/auth/change-password",
+        json={"current_password": temporary, "new_password": "other-building-password"},
+        headers=other_headers,
+    )
+    assert response.status_code == 200, response.text
+    other_headers = auth(client, "admin-other", "other-building-password")
+    other_staff = client.post(
+        "/api/v1/users",
+        json={
+            "username": "other-staff",
+            "display_name": "Other staff",
+            "password": password,
+            "role": "OPERATOR",
+        },
+        headers=other_headers,
+    )
+    assert other_staff.status_code == 201, other_staff.text
+    rejected = client.post(
+        f"/api/v1/users/{other_staff.json()['id']}/revoke-sessions", headers=headers
+    )
+    assert rejected.status_code == 404
+    assert (
+        client.get(f"/api/v1/users/{other_staff.json()['id']}", headers=headers).status_code == 404
+    )
+    assert {user["role"] for user in client.get("/api/v1/users", headers=headers).json()} == {
+        "OPERATOR",
+        "ACCOUNTANT",
+    }
+    assert client.post("/api/v1/auth/logout", headers=headers).status_code == 200
+    assert client.get("/api/v1/auth/me", headers=headers).status_code == 401
+
+
 def test_setting_validates_capacity_quota_and_records_complete_audit(
     client, building_admin, db_session
 ):

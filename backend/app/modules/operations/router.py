@@ -62,7 +62,8 @@ def logout(user: CurrentUser, db: Db):
 
 @router.post("/users/{user_id}/revoke-sessions")
 def revoke_sessions(user_id: UUID, actor: Admin, db: Db):
-    OperationsService(db).revoke(UserManagementService(db).get(user_id), actor)
+    target = UserManagementService(db).get_managed(user_id, actor, for_update=True)
+    OperationsService(db).revoke(target, actor)
     return {"status": "revoked"}
 
 

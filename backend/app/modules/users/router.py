@@ -8,7 +8,6 @@ from sqlalchemy.orm import Session
 from app.database.session import get_db
 from app.modules.auth.dependencies import require_roles
 from app.modules.users.models import Role, User
-from app.modules.users.repository import UserRepository
 from app.modules.users.schemas import ManagedUserPublic, RoleName, UserCreate, UserUpdate
 from app.modules.users.service import (
     UserManagementService,
@@ -37,15 +36,12 @@ def list_users(
     role: RoleName | None = None,
     active: bool | None = None,
 ):
-    return [
-        to_managed_user(user, building_id=assigned_building_id(db, user))
-        for user in UserRepository(db).list(q, role, active)
-    ]
+    return UserManagementService(db).list(actor, q, role, active)
 
 
 @router.get("/users/{user_id}", response_model=ManagedUserPublic)
 def read_user(user_id: UUID, db: Db, actor: Admin):
-    user = UserManagementService(db).get(user_id)
+    user = UserManagementService(db).get_managed(user_id, actor)
     return to_managed_user(user, building_id=assigned_building_id(db, user))
 
 

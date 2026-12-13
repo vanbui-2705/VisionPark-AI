@@ -10,7 +10,7 @@ Trong Compose dùng `/` để đi qua reverse proxy cùng origin.
 - Auth: POST `/api/v1/auth/login`, GET `/api/v1/auth/me`.
 - Register: POST `/api/v1/auth/register`, mặc định tắt trên backend; nếu bật chỉ nhận username/display_name/email/password, server gán OPERATOR.
 - Lanes: GET/POST `/api/v1/lanes/`, GET `/api/v1/lanes/active`, GET/PATCH `/api/v1/lanes/{id}`, POST `/api/v1/lanes/{id}/deactivate`. Không DELETE.
-- Users (ADMIN): GET/POST `/api/v1/users`, GET/PATCH `/api/v1/users/{id}`, GET `/api/v1/roles`.
+- `GET/POST /api/v1/users`, `GET/PATCH /api/v1/users/{id}` và `POST /api/v1/users/{id}/revoke-sessions` áp dụng theo vai trò tài khoản đích. `SYSTEM_ADMIN` quản lý `BUILDING_ADMIN`. `BUILDING_ADMIN` quản lý `OPERATOR` và `ACCOUNTANT` trong tòa nhà của mình. `GET /api/v1/roles` dùng được sau khi đăng nhập.
 - ALPR: POST `/api/v1/alpr/detections` multipart JPEG/PNG, lane_id, mode, persist. Preview không lưu; final có capture_id UUID để retry cùng frame không tạo detection mới.
 - Fire monitor: POST `/api/v1/alpr/fire-detection` multipart với `image`, `camera_id`, optional `building_id`/`zone_code`. Station demo gửi `demo_mode=true` để đặt temporal debounce còn 1 frame; request không có cờ này vẫn dùng bộ lọc nhiều frame mặc định của runtime. Response là danh sách sự kiện `FIRE`/`SMOKE`.
 - Detection history: GET `/api/v1/alpr/detections` với q/lane_id/direction/status/from/to/skip/limit; GET `/api/v1/alpr/detections/{id}`. ADMIN/OPERATOR/TECHNICIAN được đọc và xác nhận detection.

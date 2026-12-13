@@ -30,13 +30,17 @@ from app.modules.alpr.models import Detection
 from app.modules.alpr.schemas import DetectionConfirmRequest, DetectionResponse
 
 #
-from app.modules.auth.dependencies import CurrentUser, require_roles
+from app.modules.auth.dependencies import require_roles
 from app.modules.checkin.schemas import CheckInResponse
 from app.modules.lanes.models import Lane, LaneDirection
 from app.modules.users.models import User
 from app.modules.users.schemas import RoleName
 
 router = APIRouter()
+AlprUser = Annotated[
+    User,
+    Depends(require_roles(RoleName.OPERATOR, RoleName.SYSTEM_ADMIN, RoleName.BUILDING_ADMIN)),
+]
 
 _DEFAULT_ALPR_FACTORY = get_alpr_service
 
@@ -63,10 +67,7 @@ async def create_detection(
     video_time_ms: int | None = Form(None, ge=0),
     alpr_service: ALPRApplicationService = Depends(resolve_alpr_service),
     settings: Settings = Depends(get_settings),
-    current_user: Annotated[
-        User,
-        Depends(require_roles(RoleName.OPERATOR, RoleName.SYSTEM_ADMIN, RoleName.BUILDING_ADMIN)),
-    ] = None,
+    current_user: AlprUser = None,
 ):
     # 1. Check định dạng
     if image.content_type not in ["image/jpeg", "image/png"]:
@@ -270,7 +271,7 @@ async def alpr_ready_health(
 @router.get("/media/{image_key}")
 async def get_detection_image(
     image_key: str,
-    current_user: CurrentUser,
+    current_user: AlprUser,
     db: Annotated[Session, Depends(get_db)],
     settings: Annotated[Settings, Depends(get_settings)],
 ):
@@ -315,10 +316,7 @@ def get_detection_history(
     to_time: Annotated[datetime | None, Query(alias="to")] = None,
     db: Session = Depends(get_db),
     # Yêu cầu phải đăng nhập mới xem được lịch sử
-    current_user: Annotated[
-        User,
-        Depends(require_roles(RoleName.OPERATOR, RoleName.SYSTEM_ADMIN, RoleName.BUILDING_ADMIN)),
-    ] = None,
+    current_user: AlprUser = None,
 ):
     """API lấy danh sách lịch sử nhận diện (có phân trang và lọc theo làn)."""
     del current_user
@@ -407,10 +405,7 @@ def get_detection_history(
 def get_detection(
     detection_id: UUID,
     db: Session = Depends(get_db),
-    current_user: Annotated[
-        User,
-        Depends(require_roles(RoleName.OPERATOR, RoleName.SYSTEM_ADMIN, RoleName.BUILDING_ADMIN)),
-    ] = None,
+    current_user: AlprUser = None,
 ):
     detection = db.get(Detection, detection_id)
     if detection is None:
@@ -427,10 +422,7 @@ def confirm_detection(
     idempotency_key: Annotated[str | None, Header(alias="Idempotency-Key")] = None,
     db: Session = Depends(get_db),
     # Station operators and technicians may confirm detections.
-    current_user: Annotated[
-        User,
-        Depends(require_roles(RoleName.OPERATOR, RoleName.SYSTEM_ADMIN, RoleName.BUILDING_ADMIN)),
-    ] = None,
+    current_user: AlprUser = None,
 ):
     """Confirm or correct a detected plate for an authorized Station user."""
     detection = db.scalar(select(Detection).where(Detection.id == detection_id))
@@ -455,10 +447,7 @@ async def detect_fire_smoke(
     demo_mode: bool = Form(False),
     request: Request = None,
     settings: Settings = Depends(get_settings),
-    current_user: Annotated[
-        User,
-        Depends(require_roles(RoleName.OPERATOR, RoleName.SYSTEM_ADMIN, RoleName.BUILDING_ADMIN)),
-    ] = None,
+    current_user: AlprUser = None,
 ):
     """API phat hien Khoi va Lua tu camera an ninh giam sat bai xe (SPEC-AI-03)."""
     fire_runtime = getattr(request.app.state, "fire_runtime", None) if request else None
