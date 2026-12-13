@@ -16,6 +16,8 @@ function SidebarIcon({ to, fallback }: { to: string; fallback: string }) {
       return <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="7" height="9" rx="2" /><rect x="14" y="3" width="7" height="5" rx="2" /><rect x="14" y="12" width="7" height="9" rx="2" /><rect x="3" y="16" width="7" height="5" rx="2" /></svg>
     case '/admin/m5':
       return <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 21V7l8-4 8 4v14" /><path d="M2 21h20M8 10h2M14 10h2M8 14h2M14 14h2M10 21v-3h4v3" /></svg>
+    case '/admin/buildings':
+      return <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 21h18M5 21V5l7-2v18M12 21V8l7 2v11M8 7v2M8 12v2M15 12v2M15 16v2" /></svg>
     case '/station/scan':
       return <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7V5a2 2 0 0 1 2-2h2M17 3h2a2 2 0 0 1 2 2v2M21 17v2a2 2 0 0 1-2 2h-2M7 21H5a2 2 0 0 1-2-2v-2" /><rect x="7" y="9" width="10" height="6" rx="1.5" /><path d="M10 12h4" /></svg>
     case '/detections':
@@ -53,6 +55,7 @@ function SidebarIcon({ to, fallback }: { to: string; fallback: string }) {
 
 const NAV: NavItem[] = [
   { to: '/admin/dashboard', label: 'Dashboard', icon: '▣', perm: 'dashboard.read' },
+  { to: '/admin/buildings', label: 'Tòa nhà', icon: '▤', perm: 'buildings.manage' },
   { to: '/admin/m5', label: 'Báo cáo vận hành', icon: '▦', perm: 'operations.report.read' },
   { to: '/station/scan', label: 'Quét biển số', icon: '◎', perm: 'station.use' },
   { to: '/detections', label: 'Lịch sử nhận diện', icon: '≡', perm: 'detections.read' },
@@ -74,6 +77,7 @@ const NAV: NavItem[] = [
 
 const TITLE_MAP: Record<string, string> = {
   '/admin/dashboard': 'Dashboard',
+  '/admin/buildings': 'Tòa nhà',
   '/admin/m5': 'Báo cáo vận hành',
   '/station/scan': 'Quét biển số',
   '/detections': 'Lịch sử nhận diện',
@@ -175,7 +179,7 @@ function Sidebar({
       <nav>
         {group(translate("TỔNG QUAN"), visible.filter((x) => ['/admin/dashboard', '/admin/m5'].includes(x.to)))}
         {group(translate("VẬN HÀNH"), visible.filter((x) => ['/station/scan', '/detections', '/parking'].includes(x.to)))}
-        {group(translate("QUẢN LÝ"), visible.filter((x) => ['/admin/lanes', '/admin/users', '/admin/roles', '/admin/permissions'].includes(x.to)))}
+        {group(translate("QUẢN LÝ"), visible.filter((x) => ['/admin/buildings', '/admin/lanes', '/admin/users', '/admin/roles', '/admin/permissions'].includes(x.to)))}
         {group(translate("AI & HỆ THỐNG"), visible.filter((x) => ['/admin/alpr', '/admin/audit-logs', '/admin/errors', '/admin/system'].includes(x.to)))}
         {group(translate("TÀI KHOẢN"), visible.filter((x) => ['/profile', '/settings', '/help'].includes(x.to)))}
         {group('DEVELOPER', visible.filter((x) => x.to === '/docs'))}

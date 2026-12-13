@@ -62,6 +62,7 @@ async def create_detection(
     input_kind: Literal["IMAGE_UPLOAD", "VIDEO_FRAME"] | None = Form(None),
     video_time_ms: int | None = Form(None, ge=0),
     alpr_service: ALPRApplicationService = Depends(resolve_alpr_service),
+    settings: Settings = Depends(get_settings),
     current_user: Annotated[
         User,
         Depends(require_roles(RoleName.OPERATOR, RoleName.SYSTEM_ADMIN, RoleName.BUILDING_ADMIN)),
@@ -75,7 +76,14 @@ async def create_detection(
             message="Định dạng ảnh không hợp lệ. Hệ thống chỉ hỗ trợ JPEG và PNG.",
         )
 
-    image_bytes = await image.read()
+    image_bytes = await image.read(settings.upload_max_bytes + 1)
+
+    if len(image_bytes) > settings.upload_max_bytes:
+        raise AppError(
+            status_code=422,
+            code="FILE_TOO_LARGE",
+            message="Image exceeds the configured upload size limit.",
+        )
 
     actual_type = (
         "image/png"
@@ -89,15 +97,6 @@ async def create_detection(
             status_code=422,
             code="INVALID_FORMAT",
             message="Image content must match JPEG/PNG content type.",
-        )
-
-    # 2. Check dung lượng
-    MAX_SIZE = 5 * 1024 * 1024
-    if len(image_bytes) > MAX_SIZE:
-        raise AppError(
-            status_code=422,
-            code="FILE_TOO_LARGE",
-            message="Kích thước ảnh vượt quá giới hạn 5MB cho phép.",
         )
 
     # 3. Decode bằng OpenCV để chặn file hỏng
@@ -455,6 +454,7 @@ async def detect_fire_smoke(
     zone_code: str | None = Form(None),
     demo_mode: bool = Form(False),
     request: Request = None,
+    settings: Settings = Depends(get_settings),
     current_user: Annotated[
         User,
         Depends(require_roles(RoleName.OPERATOR, RoleName.SYSTEM_ADMIN, RoleName.BUILDING_ADMIN)),
@@ -468,7 +468,28 @@ async def detect_fire_smoke(
             code="FIRE_RUNTIME_NOT_READY",
             message="He thong phat hien hoa hoan chua san sang.",
         )
-    image_bytes = await image.read()
+    if demo_mode and settings.environment == "production":
+        raise AppError(
+            status_code=403,
+            code="DEMO_MODE_DISABLED",
+            message="Demo mode is unavailable in production.",
+        )
+    scoped_building = getattr(request.state, "building_id", None) if request else None
+    if scoped_building is not None:
+        if building_id is not None and building_id != str(scoped_building):
+            raise AppError(
+                status_code=403,
+                code="BUILDING_ACCESS_DENIED",
+                message="The account has no access to this building.",
+            )
+        building_id = str(scoped_building)
+    image_bytes = await image.read(settings.upload_max_bytes + 1)
+    if not image_bytes or len(image_bytes) > settings.upload_max_bytes:
+        raise AppError(
+            status_code=422,
+            code="INVALID_IMAGE_SIZE",
+            message="Image exceeds the configured upload size limit or is empty.",
+        )
     return await run_in_threadpool(
         fire_runtime.process_frame,
         image_bytes,

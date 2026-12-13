@@ -1,5 +1,10 @@
 # Routes
 
+`SYSTEM_ADMIN` mở `/admin/dashboard` để xem tổng quan toàn hệ thống: số tòa nhà, tài khoản và trạng thái dịch vụ. Mục `/admin/buildings` chỉ dành cho `SYSTEM_ADMIN`, dùng API thật để liệt kê, tạo tòa nhà kèm quản trị viên trong một thao tác và bật/tắt tòa nhà. Mật khẩu tạm chỉ hiển thị sau khi tạo thành công; tài khoản quản trị viên phải đổi mật khẩu khi đăng nhập lần đầu. `BUILDING_ADMIN` và `ACCOUNTANT` vẫn xem dashboard vận hành theo quyền hiện có.
+
+Tòa nhà được tạo trước luồng mới nhưng chưa có quản trị viên có nút **Thêm admin** ngay trên danh sách tòa nhà; thao tác này không tạo thêm tòa nhà.
+Danh sách tòa nhà hiển thị username của từng BUILDING_ADMIN và liên kết đến chi tiết tài khoản ở `/admin/users/:id`. Mật khẩu tạm không thể xem lại sau lần tạo.
+
 Public: `/login`, `/register` (feature-gated).
 ADMIN/OPERATOR/TECHNICIAN: `/station/scan`, `/detections`, `/detections/:id`.
 ADMIN/OPERATOR/ACCOUNTANT: `/parking`, `/parking/:id`.

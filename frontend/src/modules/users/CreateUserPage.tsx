@@ -13,6 +13,27 @@ import { Select } from '../../components/ui/Select.tsx'
 import { useUnsavedGuard } from '../../hooks/useUnsavedGuard.ts'
 import { useAuth } from '../auth/AuthContext.tsx'
 
+const usernamePattern = /^[a-z0-9][a-z0-9._-]{2,63}$/
+const fieldLabels: Record<string, string> = {
+  username: 'Tên đăng nhập', display_name: 'Họ và tên', email: 'Email',
+  password: 'Mật khẩu', role: 'Vai trò', building_id: 'Tòa nhà', active: 'Trạng thái',
+}
+
+function validationMessage(error: ApiError): string {
+  const details = error.details as { errors?: { location?: unknown; message?: unknown }[] } | undefined
+  const first = details?.errors?.[0]
+  if (!first) return error.message
+  const location = Array.isArray(first.location) ? first.location : []
+  const field = location.find((part): part is string => typeof part === 'string' && part in fieldLabels)
+  const label = field ? fieldLabels[field] : 'Dữ liệu gửi lên'
+  const message = typeof first.message === 'string' ? first.message : error.message
+  if (field === 'username') return `${label}: dùng 3–64 ký tự a–z, 0–9, dấu chấm, gạch dưới hoặc gạch ngang; bắt đầu bằng chữ hoặc số.`
+  if (field === 'password') return `${label}: cần 8–128 ký tự.`
+  if (field === 'display_name') return `${label}: cần 1–120 ký tự.`
+  if (field === 'email') return `${label}: địa chỉ email không hợp lệ hoặc quá 254 ký tự.`
+  return `${label}: ${message}`
+}
+
 export function CreateUserPage() {
   const nav = useNavigate()
   const { user } = useAuth()
@@ -43,7 +64,10 @@ export function CreateUserPage() {
     setTouched(true)
     if (!displayName.trim() || !username.trim() || !password) { setErr(translate("Vui lòng điền các trường bắt buộc.")); return }
     if (password !== confirm) { setErr(translate("Mật khẩu xác nhận không khớp.")); return }
-    if (password.length < 8) { setErr(translate("Mật khẩu tối thiểu 8 ký tự.")); return }
+    if (!usernamePattern.test(username.trim().toLowerCase())) { setErr('Tên đăng nhập: dùng 3–64 ký tự a–z, 0–9, dấu chấm, gạch dưới hoặc gạch ngang; bắt đầu bằng chữ hoặc số.'); return }
+    if (displayName.trim().length > 120) { setErr('Họ và tên tối đa 120 ký tự.'); return }
+    if (email.trim() && (email.trim().length > 254 || !/^[^@\s]+@[^@\s]+$/.test(email.trim()))) { setErr('Email không hợp lệ hoặc quá 254 ký tự.'); return }
+    if (password.length < 8 || password.length > 128) { setErr('Mật khẩu cần 8–128 ký tự.'); return }
     if (user?.role === 'SYSTEM_ADMIN' && role === 'BUILDING_ADMIN' && !buildingId) { setErr('Chọn tòa nhà cho quản trị tòa nhà.'); return }
     setLoading(true)
     setErr(null)
@@ -52,6 +76,7 @@ export function CreateUserPage() {
       nav('/admin/users')
     } catch (e2: unknown) {
       if (e2 instanceof ApiError && e2.status === 409) setErr(translate("Tên đăng nhập hoặc email đã tồn tại."))
+      else if (e2 instanceof ApiError && e2.status === 422 && e2.code === 'VALIDATION_ERROR') setErr(validationMessage(e2))
       else setErr(e2 instanceof Error ? e2.message : translate("Tạo tài khoản thất bại."))
     } finally { setLoading(false) }
   }
@@ -80,9 +105,9 @@ export function CreateUserPage() {
             <span className="card-kicker">CREDENTIALS</span>
             <h3 style={{ margin: '0 0 8px' }}>{translate("Bảo mật")}</h3>
             <div className="field">
-              <label>{translate("Mật khẩu *")}</label>
+              <label htmlFor="new-user-password">{translate("Mật khẩu *")}</label>
               <div className="input-with-action">
-                <input type={show ? 'text' : 'password'} value={password} onChange={(e) => setPassword(e.target.value)} />
+                <input id="new-user-password" type={show ? 'text' : 'password'} value={password} onChange={(e) => setPassword(e.target.value)} />
                 <button type="button" className="btn btn-ghost btn-sm" onClick={() => setShow((v) => !v)}>{show ? translate("Ẩn") : translate("Hiện")}</button>
               </div>
             </div>

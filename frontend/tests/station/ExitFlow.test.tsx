@@ -30,6 +30,25 @@ beforeEach(() => { localStorage.clear() })
 afterEach(() => { cleanup(); vi.restoreAllMocks() })
 
 describe('Station OUT flow', () => {
+  it('explains missing customer class configuration before manual check-in', async () => {
+    const fetch = vi.spyOn(globalThis, 'fetch').mockImplementation(async (url) => {
+      const path = String(url)
+      if (path.includes('/lanes/active')) return response([
+        { id: 'in', name: 'Entry', direction: 'IN', is_active: true, building_id: 'building' },
+      ])
+      if (path.includes('/customer-classes')) return response([])
+      return response([])
+    })
+    render(<AuthContext.Provider value={auth}><StationPage /></AuthContext.Provider>)
+    await screen.findByRole('option', { name: 'Entry - IN' })
+    fireEvent.change(screen.getByLabelText('Lane'), { target: { value: 'in' } })
+    await screen.findByText(/Tòa nhà chưa có hạng khách/)
+    fireEvent.change(document.getElementById('manual-plate')!, { target: { value: '30A11111' } })
+    fireEvent.click(screen.getByRole('button', { name: /check-in/i }))
+    expect(screen.getByText('CUSTOMER_CLASS_NOT_CONFIGURED (409)')).toBeInTheDocument()
+    expect(fetch.mock.calls.some(([url]) => String(url).endsWith('/check-in'))).toBe(false)
+  })
+
   it('previews a selected JPEG even when the browser omits its MIME type', async () => {
     const fetch = vi.spyOn(globalThis, 'fetch').mockImplementation(async (url) => {
       const path = String(url)

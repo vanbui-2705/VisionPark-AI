@@ -2,6 +2,7 @@ import type { CurrentUser } from '../api/types.ts'
 
 export type Permission =
   | 'dashboard.read'
+  | 'buildings.manage'
   | 'operations.report.read'
   | 'station.use'
   | 'station.history.read'
@@ -41,6 +42,7 @@ export interface PermissionEntry {
 
 export const PERMISSION_MATRIX: PermissionEntry[] = [
   { perm: 'dashboard.read', label: 'Dashboard', admin: true, buildingAdmin: true, operator: false, accountant: true },
+  { perm: 'buildings.manage', label: 'Quản lý tòa nhà', admin: true, buildingAdmin: false, operator: false, accountant: false },
   { perm: 'operations.report.read', label: 'Báo cáo vận hành tòa nhà', admin: true, buildingAdmin: true, operator: false, accountant: false },
   { perm: 'station.use', label: 'Quét biển số', admin: true, buildingAdmin: true, operator: true, accountant: false },
   { perm: 'station.history.read', label: 'Lịch sử station', admin: true, buildingAdmin: true, operator: true, accountant: false },

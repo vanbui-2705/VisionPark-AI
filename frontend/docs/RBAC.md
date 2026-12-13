@@ -1,5 +1,7 @@
 # RBAC
 
+Quyền `buildings.manage` chỉ dành cho `SYSTEM_ADMIN`: mở `/admin/buildings`, xem/tạo tòa nhà và bật/tắt trạng thái. Dashboard của vai trò này dùng dữ liệu toàn hệ thống; dashboard vận hành của các vai trò khác không gọi API quản trị tòa nhà để thực hiện thao tác ghi.
+
 Nguồn: `src/lib/permissions.ts` (`PERMISSION_MATRIX` + `can()`), `src/layouts/AppShell.tsx`, `src/app/router.tsx`.
 
 - Roles hiện hành: `SYSTEM_ADMIN`, `BUILDING_ADMIN`, `OPERATOR`, `ACCOUNTANT` (derive từ `GET /api/v1/auth/me`).

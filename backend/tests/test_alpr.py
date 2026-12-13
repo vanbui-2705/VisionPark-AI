@@ -237,6 +237,52 @@ class TestALPREndpoint:
         assert args[1] == "ENTRY_CAMERA"
         assert kwargs["settings"] == {"temporal_debounce_frames": 1}
 
+    def test_fire_detection_rejects_demo_mode_in_production(
+        self,
+        client: TestClient,
+        valid_image_file,
+        operator_headers: dict[str, str],
+        monkeypatch,
+    ):
+        fire_runtime = MagicMock()
+        monkeypatch.setattr(client.app.state, "fire_runtime", fire_runtime)
+        monkeypatch.setattr(client.app.state.settings, "environment", "production")
+
+        response = client.post(
+            "/api/v1/alpr/fire-detection",
+            files={"image": valid_image_file},
+            data={"camera_id": "ENTRY_CAMERA", "demo_mode": "true"},
+            headers=operator_headers,
+        )
+
+        assert response.status_code == 403
+        assert response.json()["code"] == "DEMO_MODE_DISABLED"
+        fire_runtime.process_frame.assert_not_called()
+
+    def test_fire_detection_rejects_other_building_label(
+        self,
+        client: TestClient,
+        valid_image_file,
+        operator_headers: dict[str, str],
+        monkeypatch,
+    ):
+        fire_runtime = MagicMock()
+        monkeypatch.setattr(client.app.state, "fire_runtime", fire_runtime)
+
+        response = client.post(
+            "/api/v1/alpr/fire-detection",
+            files={"image": valid_image_file},
+            data={
+                "camera_id": "ENTRY_CAMERA",
+                "building_id": "00000000-0000-0000-0000-000000000999",
+            },
+            headers=operator_headers,
+        )
+
+        assert response.status_code == 403
+        assert response.json()["code"] == "BUILDING_ACCESS_DENIED"
+        fire_runtime.process_frame.assert_not_called()
+
 
 class TestLocalStorageAdapter:
     """Test cases cho LocalStorageAdapter."""

@@ -9,6 +9,11 @@ type PriceRule = { vehicle_type: string; ticket_kind: string; customer_class: st
 type Version = { id: string; version_number: number; active_from: string; rules: PriceRule[] }
 type FeePreview = { total: number; currency: string; lines: { code: string; amount: number; quantity: number }[] }
 type Tab = 'products' | 'pricing' | 'classes'
+type IntegerDraft = number | ''
+
+function integerDraft(value: string): IntegerDraft {
+  return value === '' ? '' : Number(value)
+}
 
 export function PricingSettings() {
   const [tab, setTab] = useState<Tab>('products')
@@ -21,27 +26,27 @@ export function PricingSettings() {
   const [busy, setBusy] = useState(false)
   const [classCode, setClassCode] = useState('')
   const [className, setClassName] = useState('')
-  const [discount, setDiscount] = useState(0)
-  const [maxActive, setMaxActive] = useState(0)
+  const [discount, setDiscount] = useState<IntegerDraft>(0)
+  const [maxActive, setMaxActive] = useState<IntegerDraft>(0)
   const [productCode, setProductCode] = useState('')
   const [productName, setProductName] = useState('')
   const [kind, setKind] = useState('HOURLY')
   const [vehicleType, setVehicleType] = useState('CAR')
   const [classId, setClassId] = useState('')
-  const [initialFee, setInitialFee] = useState(0)
-  const [blockFee, setBlockFee] = useState(0)
+  const [initialFee, setInitialFee] = useState<IntegerDraft>(0)
+  const [blockFee, setBlockFee] = useState<IntegerDraft>(0)
   const [dailyCap, setDailyCap] = useState('')
-  const [overnightFee, setOvernightFee] = useState(0)
-  const [lostTicketFee, setLostTicketFee] = useState(0)
-  const [overtimeFee, setOvertimeFee] = useState(0)
-  const [dayPassFee, setDayPassFee] = useState(0)
-  const [monthPassFee, setMonthPassFee] = useState(0)
+  const [overnightFee, setOvernightFee] = useState<IntegerDraft>(0)
+  const [lostTicketFee, setLostTicketFee] = useState<IntegerDraft>(0)
+  const [overtimeFee, setOvertimeFee] = useState<IntegerDraft>(0)
+  const [dayPassFee, setDayPassFee] = useState<IntegerDraft>(0)
+  const [monthPassFee, setMonthPassFee] = useState<IntegerDraft>(0)
   const [previewStart, setPreviewStart] = useState('')
   const [previewEnd, setPreviewEnd] = useState('')
   const [feePreview, setFeePreview] = useState<FeePreview | null>(null)
-  const [freeMinutes, setFreeMinutes] = useState(0)
-  const [initialMinutes, setInitialMinutes] = useState(60)
-  const [blockMinutes, setBlockMinutes] = useState(60)
+  const [freeMinutes, setFreeMinutes] = useState<IntegerDraft>(0)
+  const [initialMinutes, setInitialMinutes] = useState<IntegerDraft>(60)
+  const [blockMinutes, setBlockMinutes] = useState<IntegerDraft>(60)
 
   async function refresh() {
     const [nextClasses, nextProducts, nextVersions, nextQuotas] = await Promise.all([
@@ -71,7 +76,7 @@ export function PricingSettings() {
       return [{ ...rule, customer_class_id: previousClass.id }]
     }) ?? []
     if (!selected) { setError('Chọn hạng khách trước khi lưu.'); return }
-    const rule = { vehicle_type: vehicleType, ticket_kind: kind, customer_class_id: classId, free_minutes: freeMinutes, initial_minutes: initialMinutes, initial_fee: initialFee, block_minutes: blockMinutes, block_fee: blockFee, daily_cap: dailyCap === '' ? null : Number(dailyCap), overnight_fee: overnightFee, lost_ticket_fee: lostTicketFee, overtime_fee: overtimeFee, day_pass_fee: dayPassFee, month_pass_fee: monthPassFee }
+    const rule = { vehicle_type: vehicleType, ticket_kind: kind, customer_class_id: classId, free_minutes: Number(freeMinutes), initial_minutes: Number(initialMinutes), initial_fee: Number(initialFee), block_minutes: Number(blockMinutes), block_fee: Number(blockFee), daily_cap: dailyCap === '' ? null : Number(dailyCap), overnight_fee: Number(overnightFee), lost_ticket_fee: Number(lostTicketFee), overtime_fee: Number(overtimeFee), day_pass_fee: Number(dayPassFee), month_pass_fee: Number(monthPassFee) }
     void save(() => apiClient.post('/api/v1/pricing/versions', { active_from: new Date().toISOString(), rules: [...previous, rule] }))
   }
 
@@ -89,21 +94,21 @@ export function PricingSettings() {
     </div>
     {error && <Alert variant="error">{error}</Alert>}{message && <Alert variant="success">{message}</Alert>}
     {tab === 'classes' && <div className="stack">
-      <form className="stack" onSubmit={e => { e.preventDefault(); void save(() => apiClient.post('/api/v1/pricing/customer-classes', { code: classCode, name: className, discount_percent: discount })) }}>
+      <form className="stack" onSubmit={e => { e.preventDefault(); void save(() => apiClient.post('/api/v1/pricing/customer-classes', { code: classCode, name: className, discount_percent: Number(discount) })) }}>
         <div className="form-grid">
           <label className="field"><span>Mã hạng</span><input required maxLength={40} value={classCode} onChange={e => setClassCode(e.target.value)} /></label>
           <label className="field"><span>Tên hạng</span><input required maxLength={120} value={className} onChange={e => setClassName(e.target.value)} /></label>
-          <label className="field"><span>Giảm giá (%)</span><input required type="number" min="0" max="100" value={discount} onChange={e => setDiscount(Number(e.target.value))} /></label>
+          <label className="field"><span>Giảm giá (%)</span><input required type="number" min="0" max="100" value={discount} onChange={e => setDiscount(integerDraft(e.target.value))} /></label>
         </div>
         <div><button className="btn btn-primary" disabled={busy}>Tạo hạng khách</button></div>
       </form>
       <ul className="rich-list">{classes.map(item => <li key={item.id} className="rich-row">{item.code} — {item.name} — {item.discount_percent}%</li>)}</ul>
-      <form className="stack" style={{ marginTop: 12, paddingTop: 16, borderTop: '1px solid var(--border)' }} onSubmit={e => { e.preventDefault(); void save(() => apiClient.put('/api/v1/tickets/quotas', { customer_class_id: classId, vehicle_type: vehicleType, max_active: maxActive })) }}>
+      <form className="stack" style={{ marginTop: 12, paddingTop: 16, borderTop: '1px solid var(--border)' }} onSubmit={e => { e.preventDefault(); void save(() => apiClient.put('/api/v1/tickets/quotas', { customer_class_id: classId, vehicle_type: vehicleType, max_active: Number(maxActive) })) }}>
         <h3>Hạn mức hạng khách</h3>
         <div className="form-grid">
           <label className="field"><span>Hạng khách</span><select value={classId} onChange={e => setClassId(e.target.value)}>{classes.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}</select></label>
           <label className="field"><span>Loại xe</span><select value={vehicleType} onChange={e => setVehicleType(e.target.value)}><option value="CAR">Ô tô</option><option value="MOTORBIKE">Xe máy</option><option value="BICYCLE">Xe đạp</option></select></label>
-          <label className="field"><span>Số xe tối đa</span><input type="number" min="0" value={maxActive} onChange={e => setMaxActive(Number(e.target.value))} /></label>
+          <label className="field"><span>Số xe tối đa</span><input required type="number" step="1" min="0" value={maxActive} onChange={e => setMaxActive(integerDraft(e.target.value))} /></label>
         </div>
         <div><button className="btn btn-primary" disabled={busy || !classId}>Lưu hạn mức</button></div>
       </form>
@@ -128,17 +133,17 @@ export function PricingSettings() {
           <label className="field"><span>Loại xe</span><select value={vehicleType} onChange={e => setVehicleType(e.target.value)}><option value="CAR">Ô tô</option><option value="MOTORBIKE">Xe máy</option><option value="BICYCLE">Xe đạp</option></select></label>
           <label className="field"><span>Loại vé</span><select value={kind} onChange={e => setKind(e.target.value)}><option value="HOURLY">Theo giờ</option><option value="DAILY">Ngày</option><option value="MONTHLY">Tháng</option><option value="NIGHT">Đêm</option></select></label>
           <label className="field"><span>Hạng khách</span><select required value={classId} onChange={e => setClassId(e.target.value)}>{classes.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}</select></label>
-          <label className="field"><span>Miễn phí (phút)</span><input type="number" min="0" value={freeMinutes} onChange={e => setFreeMinutes(Number(e.target.value))} /></label>
-          <label className="field"><span>Khối đầu (phút)</span><input type="number" min="1" value={initialMinutes} onChange={e => setInitialMinutes(Number(e.target.value))} /></label>
-          <label className="field"><span>Giá khối đầu (VND)</span><input type="number" min="0" value={initialFee} onChange={e => setInitialFee(Number(e.target.value))} /></label>
-          <label className="field"><span>Khối tiếp theo (phút)</span><input type="number" min="1" value={blockMinutes} onChange={e => setBlockMinutes(Number(e.target.value))} /></label>
-          <label className="field"><span>Giá khối tiếp theo (VND)</span><input type="number" min="0" value={blockFee} onChange={e => setBlockFee(Number(e.target.value))} /></label>
+          <label className="field"><span>Miễn phí (phút)</span><input required type="number" step="1" min="0" value={freeMinutes} onChange={e => setFreeMinutes(integerDraft(e.target.value))} /></label>
+          <label className="field"><span>Khối đầu (phút)</span><input required type="number" step="1" min="1" value={initialMinutes} onChange={e => setInitialMinutes(integerDraft(e.target.value))} /></label>
+          <label className="field"><span>Giá khối đầu (VND)</span><input required type="number" step="1" min="0" value={initialFee} onChange={e => setInitialFee(integerDraft(e.target.value))} /></label>
+          <label className="field"><span>Khối tiếp theo (phút)</span><input required type="number" step="1" min="1" value={blockMinutes} onChange={e => setBlockMinutes(integerDraft(e.target.value))} /></label>
+          <label className="field"><span>Giá khối tiếp theo (VND)</span><input required type="number" step="1" min="0" value={blockFee} onChange={e => setBlockFee(integerDraft(e.target.value))} /></label>
           <label className="field"><span>Trần ngày (VND)</span><input type="number" min="0" value={dailyCap} onChange={e => setDailyCap(e.target.value)} /></label>
-          <label className="field"><span>Phí qua đêm (VND)</span><input type="number" min="0" value={overnightFee} onChange={e => setOvernightFee(Number(e.target.value))} /></label>
-          <label className="field"><span>Phí mất vé (VND)</span><input type="number" min="0" value={lostTicketFee} onChange={e => setLostTicketFee(Number(e.target.value))} /></label>
-          <label className="field"><span>Phí quá giờ (VND)</span><input type="number" min="0" value={overtimeFee} onChange={e => setOvertimeFee(Number(e.target.value))} /></label>
-          <label className="field"><span>Giá vé ngày (VND)</span><input type="number" min="0" value={dayPassFee} onChange={e => setDayPassFee(Number(e.target.value))} /></label>
-          <label className="field"><span>Giá vé tháng (VND)</span><input type="number" min="0" value={monthPassFee} onChange={e => setMonthPassFee(Number(e.target.value))} /></label>
+          <label className="field"><span>Phí qua đêm (VND)</span><input required type="number" step="1" min="0" value={overnightFee} onChange={e => setOvernightFee(integerDraft(e.target.value))} /></label>
+          <label className="field"><span>Phí mất vé (VND)</span><input required type="number" step="1" min="0" value={lostTicketFee} onChange={e => setLostTicketFee(integerDraft(e.target.value))} /></label>
+          <label className="field"><span>Phí quá giờ (VND)</span><input required type="number" step="1" min="0" value={overtimeFee} onChange={e => setOvertimeFee(integerDraft(e.target.value))} /></label>
+          <label className="field"><span>Giá vé ngày (VND)</span><input required type="number" step="1" min="0" value={dayPassFee} onChange={e => setDayPassFee(integerDraft(e.target.value))} /></label>
+          <label className="field"><span>Giá vé tháng (VND)</span><input required type="number" step="1" min="0" value={monthPassFee} onChange={e => setMonthPassFee(integerDraft(e.target.value))} /></label>
         </div>
         <div><button className="btn btn-primary" disabled={busy || !classId}>Tạo phiên bản giá</button></div>
       </form>

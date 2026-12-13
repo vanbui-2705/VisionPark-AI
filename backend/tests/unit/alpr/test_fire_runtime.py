@@ -89,6 +89,51 @@ def test_fire_runtime_temporal_debounce(tmp_path, monkeypatch):
     assert ev.status in ("VERIFYING", "CONFIRMED")
 
 
+def test_fire_history_isolated_by_building(tmp_path, monkeypatch):
+    class FakeYOLO:
+        names = {0: "fire"}
+
+        def __init__(self, weights_path, *args, **kwargs):
+            pass
+
+        def predict(self, **kwargs):
+            return [
+                FakePrediction(
+                    FakeBoxes(
+                        classes=[[0]],
+                        confidences=[[0.75]],
+                        coordinates=[[100, 100, 200, 200]],
+                    )
+                )
+            ]
+
+    monkeypatch.setitem(sys.modules, "ultralytics", SimpleNamespace(YOLO=FakeYOLO))
+    runtime = FireSmokeDetectorRuntime(write_fire_manifest(tmp_path))
+    frame = np.zeros((480, 640, 3), dtype=np.uint8)
+
+    for index in range(4):
+        assert (
+            runtime.process_frame(
+                frame, "shared-camera", building_id="building-a", timestamp=100 + index * 0.2
+            )
+            == []
+        )
+    assert (
+        runtime.process_frame(frame, "shared-camera", building_id="building-b", timestamp=100.8)
+        == []
+    )
+    events = runtime.process_frame(
+        frame, "shared-camera", building_id="building-a", timestamp=100.8
+    )
+    assert len(events) == 1
+    assert events[0].building_id == "building-a"
+    runtime.reset_camera("shared-camera")
+    assert (
+        runtime.process_frame(frame, "shared-camera", building_id="building-a", timestamp=101.0)
+        == []
+    )
+
+
 def test_fire_runtime_exclusion_mask(tmp_path, monkeypatch):
     """Test Layer 3: Static exclusion mask suppresses fixed lamp/reflection."""
 

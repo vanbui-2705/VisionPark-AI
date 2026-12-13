@@ -1,5 +1,7 @@
 # VisionPark
 
+For single-host staging/production preparation and the current backend readiness assessment, see [deployment/PRODUCTION.md](deployment/PRODUCTION.md) and [docs/backend-production-readiness-2026-12-13.md](docs/backend-production-readiness-2026-12-13.md).
+
 VisionPark uses FastAPI, React, PostgreSQL and a real YOLO + PaddleOCR pipeline.
 Application mock providers, fixture fallbacks and the development mock API have been removed.
 

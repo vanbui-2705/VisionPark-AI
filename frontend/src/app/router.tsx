@@ -12,6 +12,7 @@ import { LaneCreatePage, LaneEditPage, LaneDetailPage } from '../modules/lanes/L
 import { AppShell } from '../layouts/AppShell.tsx'
 import { ForbiddenPage, NotFoundPage } from '../modules/error/ErrorPages.tsx'
 import { DashboardPage } from '../modules/dashboard/DashboardPage.tsx'
+import { BuildingsPage } from '../modules/buildings/BuildingsPage.tsx'
 import { DetectionHistoryPage } from '../modules/detections/DetectionHistoryPage.tsx'
 import { DetectionDetailPage } from '../modules/detections/DetectionDetailPage.tsx'
 import { UserListPage } from '../modules/users/UserListPage.tsx'
@@ -97,6 +98,7 @@ export function AppRoutes() {
         <Route path="/admin" element={<Navigate to="/admin/dashboard" replace />} />
         <Route path="/admin/m5" element={<PermissionGuard permission="operations.report.read"><M5Page /></PermissionGuard>} />
         <Route path="/admin/dashboard" element={<PermissionGuard permission="dashboard.read"><DashboardPage /></PermissionGuard>} />
+        <Route path="/admin/buildings" element={<PermissionGuard permission="buildings.manage"><BuildingsPage /></PermissionGuard>} />
         <Route path="/admin/lanes" element={<PermissionGuard permission="lanes.read"><LaneListPage /></PermissionGuard>} />
         <Route path="/admin/lanes/new" element={<PermissionGuard permission="lanes.create"><LaneCreatePage /></PermissionGuard>} />
         <Route path="/admin/lanes/:id" element={<PermissionGuard permission="lanes.read"><LaneDetailPage /></PermissionGuard>} />

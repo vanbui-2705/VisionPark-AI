@@ -1,5 +1,7 @@
 # Station
 
+Khi lane IN chưa có hạng khách, Station báo rõ cấu hình tòa nhà còn thiếu. Hạng khách được nạp theo `building_id` của lane; sau khi cấu hình xong, chọn lại lane để tải danh sách mới. Không ghi lịch sử check-in cho lần xác nhận bị chặn trước khi gửi request.
+
 Route canonical: `/station/scan`; fullscreen cũ redirect về đây.
 
 - Chọn một lane IN hoặc OUT active từ backend; chọn JPEG/PNG hoặc MP4 local.

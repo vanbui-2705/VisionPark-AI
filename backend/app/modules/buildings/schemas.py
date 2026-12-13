@@ -4,6 +4,8 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
+from app.modules.users.schemas import UserFields, UserPublic
+
 
 class BuildingCreate(BaseModel):
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
@@ -39,3 +41,21 @@ class BuildingAdminCreate(BaseModel):
     display_name: str = Field(min_length=1, max_length=120)
     email: str | None = None
     role: Literal["BUILDING_ADMIN"] = "BUILDING_ADMIN"
+
+
+class BuildingAdminProvision(UserFields):
+    username: str = Field(min_length=3, max_length=64)
+    display_name: str = Field(min_length=1, max_length=120)
+    email: str | None = Field(default=None, max_length=254)
+
+
+class BuildingProvisionCreate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    building: BuildingCreate
+    admin: BuildingAdminProvision
+
+
+class BuildingProvisionResponse(BaseModel):
+    building: BuildingPublic
+    admin: UserPublic
+    temporary_password: str
