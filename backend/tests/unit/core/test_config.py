@@ -53,6 +53,8 @@ def test_cors_origins_are_parsed_and_trimmed() -> None:
 def test_production_rejects_unsafe_settings(setting, value, reason):
     values = {
         "environment": "production",
+        "auto_seed": False,
+        "debug": False,
         "database_url": "postgresql+psycopg://user:password@db:5432/visionpark",
         "jwt_secret_key": "unique-test-secret-with-at-least-32-characters",
         "seed_admin_password": "long-enough-password",
