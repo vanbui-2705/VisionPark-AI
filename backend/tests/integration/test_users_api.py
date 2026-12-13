@@ -2,10 +2,13 @@ from sqlalchemy import select
 
 from app.modules.audit_logs.models import AuditLog
 from app.modules.audit_logs.service import log_action
+from app.modules.buildings.models import DEFAULT_BUILDING_ID
 
 
-def test_admin_user_management_and_operator_rbac(client, db_session, admin_token, operator_headers):
-    headers = {"Authorization": f"Bearer {admin_token}"}
+def test_admin_user_management_and_operator_rbac(
+    client, db_session, default_building_admin_headers, operator_headers
+):
+    headers = default_building_admin_headers
     payload = {
         "username": " New.Operator ",
         "display_name": "New Operator",
@@ -64,7 +67,8 @@ def test_audit_records_correlation_id_and_recursively_redacts_secrets(
             "username": "audit-user",
             "display_name": "Audit User",
             "password": "temporary-password-123",
-            "role": "OPERATOR",
+            "role": "BUILDING_ADMIN",
+            "building_id": str(DEFAULT_BUILDING_ID),
         },
     )
     assert created.status_code == 201, created.text
@@ -81,6 +85,51 @@ def test_audit_records_correlation_id_and_recursively_redacts_secrets(
     )
     db_session.commit()
     assert nested.new_value == {"profile": {"access_token": "[REDACTED]", "safe": "value"}}
+
+
+def test_system_admin_manages_building_admins_only(
+    client, admin_token, default_building_admin_headers, operator_headers
+):
+    system = {"Authorization": f"Bearer {admin_token}"}
+    manager = client.get("/api/v1/auth/me", headers=default_building_admin_headers).json()
+    operator = client.get("/api/v1/auth/me", headers=operator_headers).json()
+    manager_path = f"/api/v1/users/{manager['id']}"
+    staff_path = f"/api/v1/users/{operator['id']}"
+
+    assert [row["id"] for row in client.get("/api/v1/users", headers=system).json()] == [
+        manager["id"]
+    ]
+    assert client.get("/api/v1/users?role=OPERATOR", headers=system).json() == []
+    assert client.get(manager_path, headers=system).status_code == 200
+    assert client.get(staff_path, headers=system).status_code == 403
+    assert client.patch(staff_path, headers=system, json={"active": False}).status_code == 403
+    assert client.post(f"{staff_path}/revoke-sessions", headers=system).status_code == 403
+
+    account = {
+        "username": "new-team-member",
+        "display_name": "New Team Member",
+        "password": "test-password-2026",
+        "building_id": str(DEFAULT_BUILDING_ID),
+    }
+    for role in ("OPERATOR", "ACCOUNTANT", "SYSTEM_ADMIN"):
+        response = client.post("/api/v1/users", headers=system, json={**account, "role": role})
+        assert response.status_code == 403
+        assert response.json()["code"] == "FORBIDDEN"
+    response = client.post(
+        "/api/v1/users",
+        headers=system,
+        json={**account, "role": "BUILDING_ADMIN", "building_id": None},
+    )
+    assert response.status_code == 422
+    assert response.json()["code"] == "BUILDING_REQUIRED"
+    assert client.patch(manager_path, headers=system, json={"role": "OPERATOR"}).status_code == 403
+    assert (
+        client.patch(manager_path, headers=system, json={"display_name": "New name"}).status_code
+        == 200
+    )
+    assert client.post(f"{manager_path}/revoke-sessions", headers=system).status_code == 200
+    assert client.get("/api/v1/auth/me", headers=default_building_admin_headers).status_code == 401
+    assert client.get("/api/v1/auth/me", headers=operator_headers).status_code == 200
 
 
 def test_admin_cannot_disable_or_demote_self(client, admin_token):

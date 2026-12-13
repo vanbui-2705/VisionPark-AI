@@ -3,7 +3,7 @@ from uuid import uuid4
 from tests.conftest import login
 
 
-def test_created_account_receives_its_assigned_building(client, admin_token):
+def test_created_building_admin_receives_its_assigned_building(client, admin_token):
     system = {"Authorization": f"Bearer {admin_token}"}
     code = f"ASSIGN-{uuid4().hex[:8]}"
     building = client.post(
@@ -17,10 +17,10 @@ def test_created_account_receives_its_assigned_building(client, admin_token):
     created = client.post(
         "/api/v1/users",
         json={
-            "username": "assigned-operator",
-            "display_name": "Assigned operator",
+            "username": "assigned-admin",
+            "display_name": "Assigned admin",
             "password": "assigned-test-password",
-            "role": "OPERATOR",
+            "role": "BUILDING_ADMIN",
             "building_id": building_id,
             "active": True,
         },
@@ -29,7 +29,18 @@ def test_created_account_receives_its_assigned_building(client, admin_token):
     assert created.status_code == 201, created.text
     user_id = created.json()["id"]
 
-    login_result = login(client, "assigned-operator", "assigned-test-password")
+    first_login = login(client, "assigned-admin", "assigned-test-password")
+    assert first_login["user"]["must_change_password"] is True
+    changed = client.post(
+        "/api/v1/auth/change-password",
+        headers={"Authorization": f"Bearer {first_login['access_token']}"},
+        json={
+            "current_password": "assigned-test-password",
+            "new_password": "new-assigned-password",
+        },
+    )
+    assert changed.status_code == 200, changed.text
+    login_result = login(client, "assigned-admin", "new-assigned-password")
     assigned = {"Authorization": f"Bearer {login_result['access_token']}"}
     users = client.get("/api/v1/users", headers=system)
     detail = client.get(f"/api/v1/users/{user_id}", headers=system)

@@ -1,4 +1,4 @@
-import type { CurrentUser } from '../api/types.ts'
+import type { CurrentUser, UserRole } from '../api/types.ts'
 
 export type Permission =
   | 'dashboard.read'
@@ -81,4 +81,22 @@ export function can(user: CurrentUser | null | undefined, perm: Permission): boo
   if (!user) return false
   const entry = PERMISSION_MATRIX.find((candidate) => candidate.perm === perm)
   return entry?.[ROLE_COLUMN[user.role]] ?? false
+}
+
+const MANAGED_USER_ROLES: Record<UserRole, readonly UserRole[]> = {
+  SYSTEM_ADMIN: ['BUILDING_ADMIN'],
+  BUILDING_ADMIN: ['OPERATOR', 'ACCOUNTANT'],
+  OPERATOR: [],
+  ACCOUNTANT: [],
+}
+
+export const USER_ROLE_LABELS: Record<UserRole, string> = {
+  SYSTEM_ADMIN: 'SYSTEM_ADMIN — Quản trị hệ thống',
+  BUILDING_ADMIN: 'BUILDING_ADMIN — Quản trị tòa nhà',
+  OPERATOR: 'OPERATOR — Vận hành',
+  ACCOUNTANT: 'ACCOUNTANT — Kế toán',
+}
+
+export function managedUserRoles(user: CurrentUser | null | undefined): readonly UserRole[] {
+  return user ? MANAGED_USER_ROLES[user.role] : []
 }

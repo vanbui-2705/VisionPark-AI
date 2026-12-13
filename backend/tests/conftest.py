@@ -195,3 +195,25 @@ def operator_headers(client: TestClient) -> dict[str, str]:
 def admin_token(client: TestClient) -> str:
     token = login(client, "admin", "admin-test-password")["access_token"]
     return str(token)
+
+
+@pytest.fixture
+def default_building_admin_headers(client: TestClient, db_session: Session) -> dict[str, str]:
+    from sqlalchemy import select
+
+    from app.core.security import hash_password
+    from app.modules.buildings.models import DEFAULT_BUILDING_ID, UserBuilding
+    from app.modules.users.models import Role
+
+    password = "building-admin-test-password"
+    user = User(
+        username="default-building-admin",
+        display_name="Default Building Admin",
+        role=db_session.scalar(select(Role).where(Role.name == RoleName.BUILDING_ADMIN)),
+        password_hash=hash_password(password),
+    )
+    db_session.add(user)
+    db_session.flush()
+    db_session.add(UserBuilding(user_id=user.id, building_id=DEFAULT_BUILDING_ID))
+    db_session.commit()
+    return {"Authorization": f"Bearer {login(client, user.username, password)['access_token']}"}

@@ -3,6 +3,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { usersApi } from '../../api/services.ts'
 import type { ManagedUser } from '../../api/domain.ts'
+import { managedUserRoles } from '../../lib/permissions.ts'
 import { Alert } from '../../components/ui/Alert.tsx'
 import { Button } from '../../components/ui/Button.tsx'
 import { Input } from '../../components/ui/Input.tsx'
@@ -10,8 +11,11 @@ import { Select } from '../../components/ui/Select.tsx'
 import { Spinner } from '../../components/ui/Spinner.tsx'
 import { Table } from '../../components/ui/Table.tsx'
 import { EmptyState } from '../../components/ui/EmptyState.tsx'
+import { useAuth } from '../auth/AuthContext.tsx'
 
 export function UserListPage() {
+  const { user } = useAuth()
+  const allowedRoles = managedUserRoles(user)
   const [users, setUsers] = useState<ManagedUser[] | null>(null)
   const [err, setErr] = useState<string | null>(null)
   const [loading, setLoading] = useState(true)
@@ -68,10 +72,7 @@ export function UserListPage() {
           <Input label={translate("Tìm kiếm")} value={q} onChange={(e) => setQ(e.target.value)} placeholder={translate("Tên / username / email")} />
           <Select label={translate("Vai trò")} value={role} onChange={(e) => setRole(e.target.value)}>
             <option value="ALL">ALL</option>
-            <option value="SYSTEM_ADMIN">SYSTEM_ADMIN</option>
-            <option value="BUILDING_ADMIN">BUILDING_ADMIN</option>
-            <option value="OPERATOR">OPERATOR</option>
-            <option value="ACCOUNTANT">ACCOUNTANT</option>
+            {allowedRoles.map(option => <option key={option} value={option}>{option}</option>)}
           </Select>
           <Select label={translate("Trạng thái")} value={status} onChange={(e) => setStatus(e.target.value)}>
             <option value="ALL">ALL</option>

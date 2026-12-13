@@ -3,7 +3,7 @@ import { useEffect, useState } from 'react'
 import { useParams, Link } from 'react-router-dom'
 import { usersApi } from '../../api/services.ts'
 import type { ManagedUser } from '../../api/domain.ts'
-import { can, PERMISSION_MATRIX } from '../../lib/permissions.ts'
+import { can, managedUserRoles, PERMISSION_MATRIX } from '../../lib/permissions.ts'
 import { Alert } from '../../components/ui/Alert.tsx'
 import { Spinner } from '../../components/ui/Spinner.tsx'
 import { Button } from '../../components/ui/Button.tsx'
@@ -12,9 +12,12 @@ import { Select } from '../../components/ui/Select.tsx'
 import { apiClient } from '../../api/client'
 import { auditApi } from '../../api/services'
 import type { AuditLog } from '../../api/domain'
+import { useAuth } from '../auth/AuthContext.tsx'
 
 export function UserDetailPage() {
   const { id } = useParams()
+  const { user: actor } = useAuth()
+  const allowedRoles = managedUserRoles(actor)
   const [user, setUser] = useState<ManagedUser | null>(null)
   const [buildings, setBuildings] = useState<{ id: string; name: string }[]>([])
   const [tab, setTab] = useState<'info'|'perm'|'security'|'activity'>('info')
@@ -76,7 +79,9 @@ export function UserDetailPage() {
             <Input label="Display Name" value={displayName} onChange={e=>setDisplayName(e.target.value)} />
             <Input label="Email" value={email} onChange={e=>setEmail(e.target.value)} />
             <Input label="Tòa nhà" value={assignedBuilding?.name ?? user.building_id ?? 'Chưa gán'} disabled />
-            <Select label="Role" value={role} onChange={e=>setRole(e.target.value as ManagedUser['role'])}><option value="OPERATOR">OPERATOR</option><option value="SYSTEM_ADMIN">SYSTEM_ADMIN</option><option value="BUILDING_ADMIN">BUILDING_ADMIN</option><option value="ACCOUNTANT">ACCOUNTANT</option></Select>
+            <Select label="Role" value={role} disabled={allowedRoles.length < 2} onChange={e=>setRole(e.target.value as ManagedUser['role'])}>
+              {allowedRoles.map(option => <option key={option} value={option}>{option}</option>)}
+            </Select>
           </div>
           <label className="checkbox"><input type="checkbox" checked={active} onChange={e=>setActive(e.target.checked)} /> Active</label>
           <p className="muted" style={{ margin: 0 }}>Username: {user.username} — ID: {user.id}</p>

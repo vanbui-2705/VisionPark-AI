@@ -4,7 +4,7 @@ import { Link, useNavigate } from 'react-router-dom'
 import { ApiError } from '../../api/errors.ts'
 import { usersApi } from '../../api/services.ts'
 import { apiClient } from '../../api/client.ts'
-import { can, PERMISSION_MATRIX } from '../../lib/permissions.ts'
+import { can, managedUserRoles, PERMISSION_MATRIX, USER_ROLE_LABELS } from '../../lib/permissions.ts'
 import type { UserRole } from '../../api/types.ts'
 import { Alert } from '../../components/ui/Alert.tsx'
 import { Button } from '../../components/ui/Button.tsx'
@@ -21,7 +21,7 @@ export function CreateUserPage() {
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
   const [confirm, setConfirm] = useState('')
-  const [role, setRole] = useState<UserRole>('OPERATOR')
+  const [selectedRole, setSelectedRole] = useState<UserRole>()
   const [active, setActive] = useState(true)
   const [buildingId, setBuildingId] = useState('')
   const [buildings, setBuildings] = useState<{ id: string; name: string }[]>([])
@@ -29,13 +29,18 @@ export function CreateUserPage() {
   const [touched, setTouched] = useState(false)
   const [err, setErr] = useState<string | null>(null)
   const [loading, setLoading] = useState(false)
+  const allowedRoles = managedUserRoles(user)
+  const role = selectedRole && allowedRoles.includes(selectedRole) ? selectedRole : allowedRoles[0]
+  const needsBuilding = role === 'BUILDING_ADMIN'
   const dirty = !!displayName.trim() || !!username.trim() || !!email.trim() || !!password || !!confirm
   useUnsavedGuard(dirty)
-  useEffect(() => { apiClient.get<{ id: string; name: string }[]>('/api/v1/buildings').then(setBuildings).catch(() => setErr('Không tải được tòa nhà.')) }, [])
+  useEffect(() => {
+    if (needsBuilding) apiClient.get<{ id: string; name: string }[]>('/api/v1/buildings').then(setBuildings).catch(() => setErr('Không tải được tòa nhà.'))
+  }, [needsBuilding])
 
   const perms = PERMISSION_MATRIX.map((p) => ({
     ...p,
-    granted: can({ id: '', username: '', display_name: '', active, role }, p.perm),
+    granted: Boolean(role && can({ id: '', username: '', display_name: '', active, role }, p.perm)),
   }))
 
   const onSubmit = async (e: React.FormEvent) => {
@@ -44,11 +49,12 @@ export function CreateUserPage() {
     if (!displayName.trim() || !username.trim() || !password) { setErr(translate("Vui lòng điền các trường bắt buộc.")); return }
     if (password !== confirm) { setErr(translate("Mật khẩu xác nhận không khớp.")); return }
     if (password.length < 8) { setErr(translate("Mật khẩu tối thiểu 8 ký tự.")); return }
-    if (user?.role === 'SYSTEM_ADMIN' && role === 'BUILDING_ADMIN' && !buildingId) { setErr('Chọn tòa nhà cho quản trị tòa nhà.'); return }
+    if (!role) return
+    if (needsBuilding && !buildingId) { setErr('Chọn tòa nhà cho quản trị tòa nhà.'); return }
     setLoading(true)
     setErr(null)
     try {
-      await usersApi.create({ username: username.trim(), display_name: displayName.trim(), email: email.trim() || null, password, role, ...(user?.role === 'SYSTEM_ADMIN' ? { building_id: buildingId || null } : {}), active })
+      await usersApi.create({ username: username.trim(), display_name: displayName.trim(), email: email.trim() || null, password, role, ...(needsBuilding ? { building_id: buildingId } : {}), active })
       nav('/admin/users')
     } catch (e2: unknown) {
       if (e2 instanceof ApiError && e2.status === 409) setErr(translate("Tên đăng nhập hoặc email đã tồn tại."))
@@ -61,7 +67,7 @@ export function CreateUserPage() {
       <section className="data-hero data-hero--forest">
         <div className="data-hero-copy">
           <span className="data-kicker">USER PROVISIONING · VISIONPARK</span>
-          <h2>{translate("Tạo tài khoản nhân viên")}</h2>
+          <h2>{needsBuilding ? translate("Cấp tài khoản quản trị tòa nhà") : translate("Tạo tài khoản nhân viên")}</h2>
           <p>{translate("Quản lý tài khoản và vai trò, trạng thái hoạt động và hồ sơ vận hành.")}</p>
         </div>
         <Link to="/admin/users" className="btn btn-secondary">{translate("Hủy")}</Link>
@@ -93,15 +99,12 @@ export function CreateUserPage() {
           <span className="card-kicker">ROLE & ACCESS</span>
           <h3 style={{ margin: '0 0 8px' }}>{translate("Vai trò")}</h3>
           <div className="form-grid">
-            <Select label={translate("Vai trò *")} value={role} onChange={(e) => setRole(e.target.value as UserRole)}>
-              <option value="OPERATOR">OPERATOR — Vận hành</option>
-              {user?.role === 'SYSTEM_ADMIN' && <option value="SYSTEM_ADMIN">SYSTEM_ADMIN — Quản trị hệ thống</option>}
-              {user?.role === 'SYSTEM_ADMIN' && <option value="BUILDING_ADMIN">BUILDING_ADMIN — Quản trị tòa nhà</option>}
-              <option value="ACCOUNTANT">ACCOUNTANT — Kế toán</option>
+            <Select label={translate("Vai trò *")} value={role ?? ''} disabled={allowedRoles.length < 2} onChange={(e) => setSelectedRole(e.target.value as UserRole)}>
+              {allowedRoles.map(option => <option key={option} value={option}>{USER_ROLE_LABELS[option]}</option>)}
             </Select>
-            {user?.role === 'SYSTEM_ADMIN' && (
+            {needsBuilding && (
               <Select label="Tòa nhà" value={buildingId} onChange={(e) => setBuildingId(e.target.value)}>
-                <option value="">Chưa gán</option>
+                <option value="">Chọn tòa nhà</option>
                 {buildings.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}
               </Select>
             )}
@@ -113,7 +116,7 @@ export function CreateUserPage() {
         </section>
         <div className="row-actions" style={{ justifyContent: 'flex-end' }}>
           <Link to="/admin/users" className="btn">{translate("Hủy")}</Link>
-          <Button type="submit" variant="primary" loading={loading}>{translate("Tạo tài khoản")}</Button>
+          <Button type="submit" variant="primary" loading={loading} disabled={!role}>{translate("Tạo tài khoản")}</Button>
         </div>
       </form>
     </div>
