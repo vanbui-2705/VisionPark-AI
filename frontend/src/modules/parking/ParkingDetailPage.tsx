@@ -41,26 +41,40 @@ export function ParkingDetailPage() {
     const [tx, setTx] = useState<ParkingTransaction | null>(null);
     const [err, setErr] = useState<string | null>(null);
     const [loading, setLoading] = useState(true);
-    const [audit, setAudit] = useState<AuditLog[]>([]);
+    const [audit, setAudit] = useState<AuditLog[] | null>(null);
+    const [auditError, setAuditError] = useState<string | null>(null);
+    const mayReadAudit = can(user, "audit.read");
+    const mayReadOperations = can(user, "transactions.operations.read");
 
     useEffect(() => {
         if (!id) return;
+        let active = true;
+        setLoading(true);
+        setErr(null);
+        setTx(null);
         parkingTransactionsApi
             .get(id)
-            .then(setTx)
-            .catch((e: unknown) =>
-                setErr(
-                    e instanceof Error
-                        ? e.message
-                        : translate("Không tải được chi tiết."),
-                ),
-            )
-            .finally(() => setLoading(false));
+            .then((transaction) => { if (active) setTx(transaction); })
+            .catch((e: unknown) => {
+                if (active) setErr(e instanceof Error ? e.message : translate("Không tải được chi tiết."));
+            })
+            .finally(() => { if (active) setLoading(false); });
+        return () => { active = false; };
+    }, [id]);
+
+    useEffect(() => {
+        if (!id || !mayReadAudit) return;
+        let active = true;
+        setAudit(null);
+        setAuditError(null);
         auditApi
             .list({ resource_id: id, limit: 100 })
-            .then(setAudit)
-            .catch(() => setAudit([]));
-    }, [id]);
+            .then((rows) => { if (active) setAudit(rows); })
+            .catch((error: unknown) => {
+                if (active) setAuditError(error instanceof Error ? error.message : translate("Không tải được vết kiểm toán."));
+            });
+        return () => { active = false; };
+    }, [id, mayReadAudit]);
 
     if (loading) return <Skeleton lines={6} />;
     if (err) return <Alert variant="error">{err}</Alert>;
@@ -71,6 +85,7 @@ export function ParkingDetailPage() {
             </Alert>
         );
 
+    const identifier = tx.license_plate || tx.ticket_code || "—";
     const statusVariant =
         tx.status === "PARKED"
             ? "success"
@@ -83,28 +98,29 @@ export function ParkingDetailPage() {
             <Breadcrumb
                 items={[
                     { label: translate("Lịch sử đỗ xe"), to: "/parking" },
-                    { label: tx.license_plate },
+                    { label: identifier },
                 ]}
             />
 
             <section className="data-hero data-hero--forest">
                 <div className="data-hero-copy">
                     <span className="data-kicker">
-                        PARKING SESSION · {SOURCE_LABEL[tx.source] ?? tx.source}
+                        {translate("Lượt gửi xe")}
+                        {mayReadOperations && tx.source ? ` · ${SOURCE_LABEL[tx.source] ?? tx.source}` : ""}
                     </span>
-                    <h2>{tx.license_plate}</h2>
+                    <h2>{identifier}</h2>
                     <p>
-                        {new Date(tx.check_in_time).toLocaleString("vi-VN")} ·{" "}
-                        {tx.lane_name ?? tx.lane_id}
+                        {new Date(tx.check_in_time).toLocaleString("vi-VN")}
+                        {mayReadOperations && (tx.lane_name || tx.lane_id) ? ` · ${tx.lane_name ?? tx.lane_id}` : ""}
                     </p>
                 </div>
                 <div className="row-actions">
                     <Badge variant={statusVariant as never}>{tx.status}</Badge>
-                    {tx.is_manual_override ? (
+                    {mayReadOperations && (tx.is_manual_override ? (
                         <Badge variant="warning">{translate("sửa tay")}</Badge>
                     ) : (
                         <Badge variant="info">AI</Badge>
-                    )}
+                    ))}
                     {tx.detection_id && can(user, "detections.read") ? (
                         <Link
                             to={`/detections/${tx.detection_id}`}
@@ -122,52 +138,46 @@ export function ParkingDetailPage() {
             <div className="grid-2">
                 <section className="utility-panel">
                     <span className="utility-section-kicker">
-                        {translate("Biển số & nguồn")}
+                        {translate(mayReadOperations ? "Biển số & nguồn" : "Thông tin lượt xe")}
                     </span>
                     <ul
                         className="role-permission-list"
                         style={{ marginTop: 12 }}
                     >
                         <li className="role-permission-row">
-                            <span>Final plate</span>
+                            <span>{!tx.license_plate && tx.ticket_code ? translate("Mã vé") : "Final plate"}</span>
                             <strong className="data-mono">
-                                {tx.license_plate}
+                                {identifier}
                             </strong>
                         </li>
                         <li className="role-permission-row">
-                            <span>AI plate</span>
-                            <span className="data-mono">
-                                {tx.original_ai_plate ?? "—"}
-                            </span>
+                            <span>{translate("Loại xe")}</span>
+                            <span>{tx.vehicle_type ?? "—"}</span>
                         </li>
-                        <li className="role-permission-row">
-                            <span>Normalized</span>
-                            <span className="data-mono">
-                                {tx.normalized_plate}
-                            </span>
-                        </li>
-                        <li className="role-permission-row">
-                            <span>Confidence</span>
-                            <span>
-                                {tx.confidence != null
-                                    ? `${Math.round(tx.confidence * 100)}%`
-                                    : "—"}
-                            </span>
-                        </li>
-                        <li className="role-permission-row">
-                            <span>{translate("Sửa tay")}</span>
-                            {tx.is_manual_override ? (
-                                <Badge variant="warning">
-                                    {translate("Có")}
+                        {mayReadOperations && <>
+                            <li className="role-permission-row">
+                                <span>AI plate</span>
+                                <span className="data-mono">{tx.original_ai_plate ?? "—"}</span>
+                            </li>
+                            <li className="role-permission-row">
+                                <span>Normalized</span>
+                                <span className="data-mono">{tx.normalized_plate ?? "—"}</span>
+                            </li>
+                            <li className="role-permission-row">
+                                <span>Confidence</span>
+                                <span>{tx.confidence == null ? "—" : `${Math.round(tx.confidence * 100)}%`}</span>
+                            </li>
+                            <li className="role-permission-row">
+                                <span>{translate("Sửa tay")}</span>
+                                <Badge variant={tx.is_manual_override ? "warning" : "neutral"}>
+                                    {translate(tx.is_manual_override ? "Có" : "Không")}
                                 </Badge>
-                            ) : (
-                                <Badge>{translate("Không")}</Badge>
-                            )}
-                        </li>
+                            </li>
+                        </>}
                     </ul>
                 </section>
 
-                <section className="utility-panel">
+                {mayReadOperations && <section className="utility-panel">
                     <span className="utility-section-kicker">
                         {translate("Vận hành")}
                     </span>
@@ -231,7 +241,7 @@ export function ParkingDetailPage() {
                             <div>{tx.notes}</div>
                         </div>
                     ) : null}
-                </section>
+                </section>}
             </div>
 
             <section className="utility-panel" style={{ marginTop: 24 }}>
@@ -240,6 +250,10 @@ export function ParkingDetailPage() {
                 </span>
 
                 <ul className="role-permission-list" style={{ marginTop: 12 }}>
+                    <li className="role-permission-row">
+                        <span>{translate("Giờ ra")}</span>
+                        <span>{tx.exit_time ? new Date(tx.exit_time).toLocaleString("vi-VN") : "—"}</span>
+                    </li>
                     <li className="role-permission-row">
                         <span>Trạng thái</span>
                         <Badge variant={statusVariant as never}>
@@ -258,16 +272,13 @@ export function ParkingDetailPage() {
                 </ul>
             </section>
 
-            <section className="utility-table-panel">
+            {mayReadAudit ? <section className="utility-table-panel">
                 <div className="utility-panel-head">
                     <div>
                         <span className="utility-section-kicker">
                             AUDIT TRAIL · {tx.id}
                         </span>
-                        <h3>
-                            Audit — AI plate / Final plate / Actor / Source /
-                            Timestamp
-                        </h3>
+                        <h3>{translate(mayReadOperations ? "Nhật ký giao dịch" : "Nhật ký tài chính")}</h3>
                         <p className="muted">
                             {translate(
                                 "Vết kiểm toán liên kết theo resource_id =",
@@ -275,12 +286,16 @@ export function ParkingDetailPage() {
                             {tx.id}
                         </p>
                     </div>
-                    <Badge variant={audit.length ? "info" : "neutral"}>
+                    {audit && <Badge variant={audit.length ? "info" : "neutral"}>
                         {audit.length} {translate("bản ghi")}
-                    </Badge>
+                    </Badge>}
                 </div>
 
-                {audit.length === 0 ? (
+                {auditError ? (
+                    <Alert variant="error">{auditError}</Alert>
+                ) : audit === null ? (
+                    <Skeleton lines={3} />
+                ) : audit.length === 0 ? (
                     <div style={{ padding: 24 }}>
                         <p className="muted" style={{ margin: 0 }}>
                             {translate("Chưa có audit cho giao dịch này.")}
@@ -293,9 +308,9 @@ export function ParkingDetailPage() {
                                 <thead>
                                     <tr>
                                         <th>Time</th>
-                                        <th>Actor</th>
+                                        {mayReadOperations && <th>Actor</th>}
                                         <th>Action</th>
-                                        <th>Source</th>
+                                        {mayReadOperations && <th>Source</th>}
                                         <th>Correlation</th>
                                     </tr>
                                 </thead>
@@ -307,13 +322,13 @@ export function ParkingDetailPage() {
                                                     r.time,
                                                 ).toLocaleString("vi-VN")}
                                             </td>
-                                            <td>
+                                            {mayReadOperations && <td>
                                                 <strong>{r.actor}</strong>
-                                            </td>
+                                            </td>}
                                             <td>
                                                 <Badge>{r.action}</Badge>
                                             </td>
-                                            <td>{r.source ?? "—"}</td>
+                                            {mayReadOperations && <td>{r.source ?? "—"}</td>}
                                             <td
                                                 className="data-mono"
                                                 style={{ fontSize: 11 }}
@@ -367,7 +382,7 @@ export function ParkingDetailPage() {
                         ))}
                     </div>
                 )}
-            </section>
+            </section> : null}
         </div>
     );
 }

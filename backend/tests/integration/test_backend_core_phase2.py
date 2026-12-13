@@ -14,6 +14,7 @@ from sqlalchemy.orm import Session
 from app.database.idempotency import fingerprint_payload
 from app.modules.alpr.models import Detection
 from app.modules.audit_logs.models import AuditLog
+from app.modules.checkin.counter_models import CounterEvent, ParkingCounter
 from app.modules.checkin.models import ParkingTransaction
 from app.modules.checkin.repository import DatabaseCheckInRepository
 from app.modules.lanes.models import Lane
@@ -300,15 +301,17 @@ def test_postgres_concurrent_requests_are_atomic(
     if not database_url.startswith("postgresql"):
         pytest.skip("Race evidence requires real PostgreSQL")
     gate = Barrier(2)
-    original = DatabaseCheckInRepository.get_active_by_plate
+    get_by_key = DatabaseCheckInRepository.get_by_idempotency_key
 
-    def synchronized_read(repo, plate):
-        result = original(repo, plate)
-        if result is None:
+    def synchronized_lookup(repo, key):
+        result = get_by_key(repo, key)
+        # Both requests must read before either can lock or create the counter.
+        if not repo.session.info.get("check_in_race_started"):
+            repo.session.info["check_in_race_started"] = True
             gate.wait(timeout=10)
         return result
 
-    monkeypatch.setattr(DatabaseCheckInRepository, "get_active_by_plate", synchronized_read)
+    monkeypatch.setattr(DatabaseCheckInRepository, "get_by_idempotency_key", synchronized_lookup)
 
     def submit(index):
         key = f"race-{index}" if race == "same-plate" else "race-key"
@@ -318,6 +321,8 @@ def test_postgres_concurrent_requests_are_atomic(
     with ThreadPoolExecutor(max_workers=2) as pool:
         responses = list(pool.map(submit, [0, 1]))
     assert db_session.scalar(select(func.count()).select_from(ParkingTransaction)) == 1
+    assert db_session.execute(select(ParkingCounter.occupied)).scalar_one() == 1
+    assert db_session.scalar(select(func.count()).select_from(CounterEvent)) == 1
     assert (
         db_session.scalar(
             select(func.count()).select_from(AuditLog).where(AuditLog.action == "CREATE_CHECKIN")

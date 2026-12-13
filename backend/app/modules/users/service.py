@@ -64,14 +64,14 @@ class UserManagementService:
             roles = roles & {role}
         return [self._to_managed_user(user) for user in self.repo.list(q, roles, active)]
 
-    def _get(self, user_id: UUID, *, for_update: bool = False) -> User:
+    def get(self, user_id: UUID, *, for_update: bool = False) -> User:
         user = self.repo.get_by_id(user_id, for_update=for_update)
         if user is None:
             raise AppError(status_code=404, code="NOT_FOUND", message="User not found.")
         return user
 
     def get_managed(self, user_id: UUID, actor: User, *, for_update: bool = False) -> User:
-        user = self._get(user_id, for_update=for_update)
+        user = self.get(user_id, for_update=for_update)
         self._require_managed_role(actor, user.role.name)
         return user
 
@@ -125,8 +125,12 @@ class UserManagementService:
         return self._to_managed_user(user)
 
     def update(self, user_id: UUID, payload: UserUpdate, actor: User) -> ManagedUserPublic:
-        user = self._get(user_id, for_update=True)
+        user = self.get(user_id, for_update=True)
         values = payload.model_dump(exclude_unset=True)
+        if values.get("role") == user.role.name:
+            values.pop("role")
+        if values.get("active") == user.is_active:
+            values.pop("active")
         access_change = any(key in values for key in ("role", "active", "password"))
         if user.id == actor.id and (
             values.get("active") is False
@@ -147,7 +151,7 @@ class UserManagementService:
                 raise AppError(
                     status_code=409, code="DUPLICATE_USER", message="Email already exists."
                 )
-        if any(key in values for key in ("password", "active", "role")):
+        if access_change:
             user.token_version += 1
         before = self._to_managed_user(user).model_dump(mode="json")
         if "role" in values:

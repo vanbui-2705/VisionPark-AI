@@ -1,5 +1,5 @@
 import { t as translate } from "../../lib/i18n"
-import { useState } from 'react'
+import { useId, useState } from 'react'
 import type { Lane, LaneDirection } from '../../api/types.ts'
 import type { LanePayload } from '../../api/lanesApi.ts'
 import { ApiError } from '../../api/errors.ts'
@@ -18,6 +18,7 @@ export function LaneForm({
   onSubmit: (payload: LanePayload) => Promise<void>
   onCancel: () => void
 }) {
+  const formId = useId()
   const [name, setName] = useState(initial?.name ?? '')
   const [direction, setDirection] = useState<LaneDirection>((initial?.direction as LaneDirection) ?? 'IN')
   const initialSourceMode = initial?.video_source && initial.video_source !== 'FILE_UPLOAD' ? 'RTSP' : 'FILE_UPLOAD'
@@ -72,16 +73,16 @@ export function LaneForm({
   return (
     <form onSubmit={submit}>
       {err ? <Alert variant="error">{err}</Alert> : null}
-      <Input label={translate("Tên làn *")} name="name" value={name} onChange={(e) => setName(e.target.value)} />
-      <Select label="Direction" name="direction" value={direction} onChange={(e) => setDirection(e.target.value as LaneDirection)}>
+      <Input id={`${formId}-name`} label={translate("Tên làn *")} name="name" value={name} onChange={(e) => setName(e.target.value)} />
+      <Select id={`${formId}-direction`} label="Direction" name="direction" value={direction} onChange={(e) => setDirection(e.target.value as LaneDirection)}>
         <option value="IN">IN</option>
         <option value="OUT">OUT</option>
       </Select>
-      <Select label="Nguồn nhận diện" name="source_mode" value={sourceMode} onChange={(e) => setSourceMode(e.target.value as 'FILE_UPLOAD' | 'RTSP')}>
+      <Select id={`${formId}-source-mode`} label="Nguồn nhận diện" name="source_mode" value={sourceMode} onChange={(e) => setSourceMode(e.target.value as 'FILE_UPLOAD' | 'RTSP')}>
         <option value="FILE_UPLOAD">Tải ảnh / video tại Station</option>
         <option value="RTSP">Camera RTSP (chưa tích hợp runtime)</option>
       </Select>
-      {sourceMode === 'RTSP' ? <Input label="URL RTSP *" name="video_source" value={videoSource} onChange={(e) => setVideoSource(e.target.value)} placeholder="rtsp://camera/lane" /> : null}
+      {sourceMode === 'RTSP' ? <Input id={`${formId}-video-source`} label="URL RTSP *" name="video_source" value={videoSource} onChange={(e) => setVideoSource(e.target.value)} placeholder="rtsp://camera/lane" /> : null}
       <fieldset className="field" style={{ marginBottom: 12 }}>
         <legend>Loại xe được phép *</legend>
         {(['CAR', 'MOTORBIKE', 'BICYCLE'] as const).map((vehicleType) => <label key={vehicleType} style={{ display: 'inline-flex', gap: 6, alignItems: 'center', marginRight: 14 }}>
@@ -89,8 +90,8 @@ export function LaneForm({
           {vehicleType === 'CAR' ? 'Ô tô' : vehicleType === 'MOTORBIKE' ? 'Xe máy' : 'Xe đạp'}
         </label>)}
       </fieldset>
-      <Input label="Mã camera" name="camera_id" value={cameraId} onChange={(e) => setCameraId(e.target.value)} placeholder="Không bắt buộc" />
-      <Input label="Mã barrier" name="barrier_id" value={barrierId} onChange={(e) => setBarrierId(e.target.value)} placeholder="Không bắt buộc · hiện đang mô phỏng" />
+      <Input id={`${formId}-camera`} label="Mã camera" name="camera_id" value={cameraId} onChange={(e) => setCameraId(e.target.value)} placeholder="Không bắt buộc" />
+      <Input id={`${formId}-barrier`} label="Mã barrier" name="barrier_id" value={barrierId} onChange={(e) => setBarrierId(e.target.value)} placeholder="Không bắt buộc · hiện đang mô phỏng" />
       <label style={{ display: 'flex', gap: 6, alignItems: 'center', marginBottom: 12 }}>
         <input type="checkbox" checked={active} onChange={(e) => setActive(e.target.checked)} /> Active
       </label>

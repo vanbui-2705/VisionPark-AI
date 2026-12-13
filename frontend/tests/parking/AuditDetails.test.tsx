@@ -2,6 +2,7 @@ import { render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { AuditLogsPage } from '../../src/modules/audit/AuditLogsPage.tsx'
+import { AuthContext, type AuthContextValue } from '../../src/modules/auth/AuthContext.tsx'
 
 const auditRecord = {
   id: 'audit-1',
@@ -38,7 +39,8 @@ describe('Audit details', () => {
   it('shows AI plate, final plate, actor, source and timestamp', async () => {
     const user = userEvent.setup()
 
-    render(<AuditLogsPage />)
+    const auth = { user: { role: 'SYSTEM_ADMIN' } } as AuthContextValue
+    render(<AuthContext.Provider value={auth}><AuditLogsPage /></AuthContext.Provider>)
 
     await waitFor(() => {
       expect(screen.getByText('CREATE_CHECKIN')).toBeInTheDocument()

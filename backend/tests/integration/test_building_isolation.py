@@ -253,22 +253,17 @@ def test_each_building_can_use_the_same_plate_and_key(
     assert len({row.building_id for row in rows}) == 2
 
 
-def test_system_admin_writes_use_the_selected_lanes_building(
-    client, second_building, admin_token, db_session
+def test_system_admin_cannot_create_operational_checkins(
+    client, second_building, admin_token
 ):
-    building, _user, lane, *_ = second_building
+    _building, _user, lane, *_ = second_building
     response = client.post(
         "/api/v1/parking/check-in",
         headers={"Authorization": f"Bearer {admin_token}"},
         json={"lane_id": str(lane.id), "license_plate": "ADMINB123", "idempotency_key": "admin-b"},
     )
-    assert response.status_code == 201, response.text
-    transaction = db_session.scalar(
-        select(ParkingTransaction).where(ParkingTransaction.idempotency_key == "admin-b")
-    )
-    assert transaction.building_id == building.id
-    audit = db_session.scalar(select(AuditLog).where(AuditLog.entity_id == str(transaction.id)))
-    assert audit.building_id == building.id
+    assert response.status_code == 403, response.text
+    assert response.json()["code"] == "FORBIDDEN"
 
 
 def test_cached_row_cannot_be_moved_between_buildings_or_modified_in_bulk(second_building):

@@ -3,6 +3,8 @@ import { useEffect, useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { healthApi } from '../../api/healthApi.ts'
 import { Badge } from '../../components/ui/Badge.tsx'
+import { can } from '../../lib/permissions.ts'
+import { useAuth } from '../auth/AuthContext.tsx'
 
 interface DocMetadata {
   slug: string
@@ -170,7 +172,7 @@ const DOCS_METADATA: DocMetadata[] = [
     categoryName: 'Giao diện & UI',
     icon: '🗺️',
     badge: 'ROUTING',
-    description: 'Cây điều hướng React Router, cơ chế bảo vệ ProtectedRoute, AdminGuard và kiểm tra quyền can().',
+    description: 'Điều hướng React Router, kiểm tra phiên với ProtectedRoute và kiểm tra quyền với PermissionGuard.',
     readTime: '3 phút',
     tags: ['React Router', 'Guard', 'Permission Check'],
   },
@@ -194,7 +196,7 @@ const DOCS_METADATA: DocMetadata[] = [
     categoryName: 'Bảo mật & Phân quyền',
     icon: '🛡️',
     badge: 'SECURITY',
-    description: 'Ma trận phân quyền nghiêm ngặt trên 4 vai trò: ADMIN, OPERATOR, ACCOUNTANT và TECHNICIAN.',
+    description: 'Quyền của System Admin, Building Admin, Operator và Accountant trên giao diện và API.',
     readTime: '4 phút',
     tags: ['4 Roles', 'Granular Matrix', 'Backend Enforced'],
   },
@@ -295,6 +297,7 @@ const CATEGORY_TABS = [
 ]
 
 export function DocsHomePage() {
+  const { user } = useAuth()
   const [q, setQ] = useState('')
   const [selectedCategory, setSelectedCategory] = useState<string>('all')
   const [health, setHealth] = useState<Record<string, unknown> | null>(null)
@@ -641,21 +644,41 @@ export function DocsHomePage() {
           </p>
         </div>
         <div className="explore-dock-links">
-          <Link to="/station/scan" className="explore-dock-btn">
-            <span>🎥</span> {translate("Trạm quét biển số")}
-          </Link>
-          <Link to="/admin/alpr/test" className="explore-dock-btn">
-            <span>🧪</span> ALPR Test Lab
-          </Link>
-          <Link to="/detections" className="explore-dock-btn">
-            <span>≡</span> {translate("Lịch sử nhận diện")}
-          </Link>
-          <Link to="/parking" className="explore-dock-btn">
-            <span>▤</span> {translate("Lịch sử đỗ xe")}
-          </Link>
-          <Link to="/dev/ui-kit" className="explore-dock-btn">
-            <span>🧩</span> UI Kit
-          </Link>
+          {can(user, 'station.use') && (
+            <Link to="/station/scan" className="explore-dock-btn">
+              <span>🎥</span> {translate("Trạm quét biển số")}
+            </Link>
+          )}
+          {can(user, 'alpr.test') && (
+            <Link to="/admin/alpr/test" className="explore-dock-btn">
+              <span>🧪</span> ALPR Test Lab
+            </Link>
+          )}
+          {can(user, 'detections.read') && (
+            <Link to="/detections" className="explore-dock-btn">
+              <span>≡</span> {translate("Lịch sử nhận diện")}
+            </Link>
+          )}
+          {can(user, 'transactions.read') && (
+            <Link to="/parking" className="explore-dock-btn">
+              <span>▤</span> {translate("Lịch sử đỗ xe")}
+            </Link>
+          )}
+          {can(user, 'system.read') && (
+            <Link to="/admin/system" className="explore-dock-btn">
+              <span>⚙</span> System Health
+            </Link>
+          )}
+          {can(user, 'permissions.read') && (
+            <Link to="/admin/permissions" className="explore-dock-btn">
+              <span>⬡</span> {translate("Phân quyền")}
+            </Link>
+          )}
+          {import.meta.env.DEV && can(user, 'ui-kit.read') && (
+            <Link to="/dev/ui-kit" className="explore-dock-btn">
+              <span>🧩</span> UI Kit
+            </Link>
+          )}
         </div>
       </section>
     </div>

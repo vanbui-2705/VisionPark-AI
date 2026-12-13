@@ -3,7 +3,7 @@
 import hashlib
 import hmac
 import json
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime, timedelta, timezone
 from uuid import UUID, uuid4
 
 from pydantic import SecretStr
@@ -141,6 +141,9 @@ def test_building_price_snapshot_invoice_payment_and_callback(
         json={"ticket_code": "BIKE-1", "vehicle_type": "BICYCLE", "customer_class_id": class_id},
     )
     assert bicycle.status_code == 201, bicycle.text
+    local_zone = timezone(timedelta(hours=7))
+    bike_valid_from = datetime.now(UTC) - timedelta(minutes=1)
+    bike_valid_until = bike_valid_from + timedelta(days=30)
     bike_subscription = client.post(
         "/api/v1/tickets/subscriptions",
         headers=building,
@@ -148,11 +151,31 @@ def test_building_price_snapshot_invoice_payment_and_callback(
             "product_id": bike_product.json()["id"],
             "vehicle_id": bicycle.json()["id"],
             "zone_id": zone_id,
-            "valid_from": datetime.now(UTC).isoformat(),
-            "valid_until": (datetime.now(UTC) + timedelta(days=30)).isoformat(),
+            "valid_from": bike_valid_from.astimezone(local_zone).isoformat(),
+            "valid_until": bike_valid_until.astimezone(local_zone).isoformat(),
         },
     )
     assert bike_subscription.status_code == 201, bike_subscription.text
+    assert datetime.fromisoformat(bike_subscription.json()["valid_until"]) == bike_valid_until
+    subscriptions = client.get("/api/v1/tickets/subscriptions", headers=building)
+    assert subscriptions.status_code == 200, subscriptions.text
+    subscription_id = bike_subscription.json()["id"]
+    existing = next(row for row in subscriptions.json() if row["id"] == subscription_id)
+    assert datetime.fromisoformat(existing["valid_from"]) == bike_valid_from
+    assert datetime.fromisoformat(existing["valid_until"]) == bike_valid_until
+    renewal = {
+        "product_id": bike_product.json()["id"],
+        "vehicle_id": bicycle.json()["id"],
+        "zone_id": zone_id,
+        "valid_from": existing["valid_until"],
+        "valid_until": (bike_valid_until + timedelta(days=30)).isoformat(),
+    }
+    overlap = client.post("/api/v1/tickets/subscriptions", headers=building, json=renewal)
+    assert overlap.status_code == 409
+    assert overlap.json()["code"] == "SUBSCRIPTION_OVERLAP"
+    renewal["valid_from"] = (bike_valid_until + timedelta(milliseconds=1)).isoformat()
+    renewed = client.post("/api/v1/tickets/subscriptions", headers=building, json=renewal)
+    assert renewed.status_code == 201, renewed.text
     access = client.post(
         "/api/v1/tickets/access",
         headers=building,
@@ -235,9 +258,22 @@ def test_building_price_snapshot_invoice_payment_and_callback(
         json={"name": "B1_OUT", "direction": "OUT", "video_source": "test"},
     )
     assert exit_lane.status_code == 200, exit_lane.text
+    staff = client.post(
+        "/api/v1/users",
+        headers=building,
+        json={
+            "username": "m4-operator",
+            "display_name": "M4 operator",
+            "password": "operator-test-password",
+            "role": "OPERATOR",
+        },
+    )
+    assert staff.status_code == 201, staff.text
+    operator_token = login(client, "m4-operator", "operator-test-password")["access_token"]
+    operator = {"Authorization": f"Bearer {operator_token}"}
     bike_checkin = client.post(
         "/api/v1/parking/check-in",
-        headers={**building, "Idempotency-Key": uuid4().hex},
+        headers={**operator, "Idempotency-Key": uuid4().hex},
         json={
             "lane_id": lane.json()["id"],
             "ticket_code": "BIKE-1",
@@ -250,9 +286,18 @@ def test_building_price_snapshot_invoice_payment_and_callback(
     assert bike_checkin.status_code == 201, bike_checkin.text
     bike_record = db_session.get(ParkingTransaction, UUID(bike_checkin.json()["transaction"]["id"]))
     assert bike_record.price_snapshot["entitlement_valid_until"] is not None
+    bike_history = client.get(
+        "/api/v1/parking/transactions",
+        headers=building,
+        params={"q": "bike-1", "paginated": True, "limit": 1},
+    )
+    assert bike_history.status_code == 200, bike_history.text
+    assert bike_history.json()["total"] == 1
+    assert bike_history.json()["items"][0]["id"] == str(bike_record.id)
+    assert bike_history.json()["items"][0]["ticket_code"] == "BIKE-1"
     checkin = client.post(
         "/api/v1/parking/check-in",
-        headers={**building, "Idempotency-Key": uuid4().hex},
+        headers={**operator, "Idempotency-Key": uuid4().hex},
         json={
             "lane_id": lane.json()["id"],
             "license_plate": "29A12345",
@@ -316,7 +361,7 @@ def test_building_price_snapshot_invoice_payment_and_callback(
     db_session.commit()
     pass_checkin = client.post(
         "/api/v1/parking/check-in",
-        headers={**building, "Idempotency-Key": uuid4().hex},
+        headers={**operator, "Idempotency-Key": uuid4().hex},
         json={
             "lane_id": lane.json()["id"],
             "license_plate": "29A12345",

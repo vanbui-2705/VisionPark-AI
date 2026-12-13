@@ -87,7 +87,6 @@ export default function VideoPlayer({
     return () => window.clearInterval(id);
   }, [videoUrl, onMonitoringFrame, monitoringSuspended, captureMonitoringFrame]);
   if (!videoUrl) return <div className="video-placeholder" style={{ position: "relative", display: "grid", placeItems: "center", marginTop: 16 }}>
-    <div className="bbox"><span>ALPR READY</span></div>
     <span className="video-placeholder-caption">{translate("Chọn video MP4 để bắt đầu.")}</span>
   </div>;
   return <div style={{ marginTop: 16 }}>

@@ -8,6 +8,7 @@ from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
 
 from app.core.errors import AppError
+from app.modules.audit_logs.service import financial_fields
 from app.modules.checkin.lifecycle_models import LifecycleEvent, LifecycleEventType
 from app.modules.checkin.models import ParkingTransaction, TransactionStatus
 from app.modules.checkin.service import normalize_plate
@@ -59,6 +60,12 @@ class LifecycleService:
         current_user: User,
         building_id: UUID | None = None,
     ):
+        if current_user.role.name == RoleName.ACCOUNTANT and (
+            filter_params.lane_id or filter_params.has_exception is not None
+        ):
+            raise AppError(
+                status_code=403, code="FORBIDDEN", message="These filters are for operations."
+            )
         target_building = building_id or self.session.info.get("building_id")
         stmt = select(ParkingTransaction)
 
@@ -182,6 +189,7 @@ class LifecycleService:
             lanes = self.session.scalars(select(Lane).where(Lane.id.in_(lane_ids)))
             lane_map = {lane.id: lane.name for lane in lanes}
 
+        finance_only = current_user.role.name == RoleName.ACCOUNTANT
         items: list[SessionListItemResponse] = []
         now = datetime.now(UTC)
         for tx in transactions:
@@ -222,9 +230,9 @@ class LifecycleService:
                     duration_minutes=duration_mins,
                     fee=float(tx.fee or 0.0),
                     status=tx.status,
-                    has_exception=has_exc,
-                    in_lane_name=in_name,
-                    exit_lane_name=out_name,
+                    has_exception=None if finance_only else has_exc,
+                    in_lane_name=None if finance_only else in_name,
+                    exit_lane_name=None if finance_only else out_name,
                 )
             )
 
@@ -362,9 +370,9 @@ class LifecycleService:
                     actor_type=e.actor_type,
                     actor_id=e.actor_id if not is_accountant else None,
                     actor_name=actor_name if not is_accountant else None,
-                    lane_id=e.lane_id,
-                    lane_name=lane_name,
-                    details=e.details,
+                    lane_id=None if is_accountant else e.lane_id,
+                    lane_name=None if is_accountant else lane_name,
+                    details=financial_fields(e.details) if is_accountant else e.details,
                     image_ref=img_ref,
                 )
             )
@@ -399,14 +407,14 @@ class LifecycleService:
             duration_minutes=duration_mins,
             fee=float(tx.fee or 0.0),
             status=tx.status,
-            has_exception=has_exc,
+            has_exception=None if is_accountant else has_exc,
             check_in_image_url=None if is_accountant else check_in_image,
             exit_image_url=None if is_accountant else exit_image,
             check_in_operator_name=None if is_accountant else check_in_op,
             exit_operator_name=None if is_accountant else exit_op,
             override_reason=None if is_accountant else override_reason,
-            in_lane_name=in_lane_name,
-            exit_lane_name=exit_lane_name,
+            in_lane_name=None if is_accountant else in_lane_name,
+            exit_lane_name=None if is_accountant else exit_lane_name,
             timeline=timeline,
         )
 

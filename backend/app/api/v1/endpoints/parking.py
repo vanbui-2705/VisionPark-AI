@@ -15,7 +15,7 @@ from app.database.session import get_db
 from app.database.tenant import requested_building
 from app.integrations.storage.paths import media_root
 from app.modules.audit_logs.service import log_action
-from app.modules.auth.dependencies import require_roles
+from app.modules.auth.dependencies import StationUser, require_roles
 from app.modules.checkin.models import ParkingTransaction, TransactionStatus
 from app.modules.checkin.repository import DatabaseCheckInRepository
 from app.modules.checkin.schemas import (
@@ -31,6 +31,7 @@ from app.modules.checkin.schemas import (
     CounterDiscrepancyItem,
     PaginatedParkingTransactions,
     ParkingTransactionResponse,
+    ParkingTransactionSummary,
     ReconcileRequest,
     ReconciliationReportResponse,
 )
@@ -48,11 +49,9 @@ def get_checkin_service(db: Annotated[Session, Depends(get_db)]) -> CheckInServi
 @router.post("/check-in", response_model=CheckInResponse, status_code=201)
 def create_check_in(
     request: CheckInRequest,
+    current_user: StationUser,
     idempotency_key: Annotated[str | None, Header(alias="Idempotency-Key")] = None,
     service: CheckInService = Depends(get_checkin_service),
-    current_user: User = Depends(
-        require_roles(RoleName.OPERATOR, RoleName.SYSTEM_ADMIN, RoleName.BUILDING_ADMIN)
-    ),
 ) -> CheckInResponse:
     return service.process_check_in(
         request,
@@ -64,10 +63,8 @@ def create_check_in(
 @router.post("/access-check", response_model=AccessCheckResponse)
 def check_access_endpoint(
     request: AccessCheckRequest,
+    current_user: StationUser,
     service: CheckInService = Depends(get_checkin_service),
-    current_user: User = Depends(
-        require_roles(RoleName.OPERATOR, RoleName.SYSTEM_ADMIN, RoleName.BUILDING_ADMIN)
-    ),
 ) -> AccessCheckResponse:
     return service.check_access(request, operator=current_user)
 
@@ -274,7 +271,11 @@ def compensate_offline_session_endpoint(
 
 @router.get(
     "/transactions",
-    response_model=dict | PaginatedParkingTransactions | list[ParkingTransactionResponse],
+    response_model=(
+        dict
+        | PaginatedParkingTransactions
+        | list[ParkingTransactionResponse | ParkingTransactionSummary]
+    ),
 )
 def list_parking_transactions(
     request: Request,
@@ -290,12 +291,12 @@ def list_parking_transactions(
     paginated: bool = False,
     service: CheckInService = Depends(get_checkin_service),
     current_user: User = Depends(
-        require_roles(
-            RoleName.OPERATOR, RoleName.SYSTEM_ADMIN, RoleName.BUILDING_ADMIN, RoleName.ACCOUNTANT
-        )
+        require_roles(RoleName.OPERATOR, RoleName.BUILDING_ADMIN, RoleName.ACCOUNTANT)
     ),
 ):
-    del current_user
+    finance_only = current_user.role.name == RoleName.ACCOUNTANT
+    if finance_only and lane_id is not None:
+        raise AppError(status_code=403, code="FORBIDDEN", message="Lane filter is for operations.")
     is_paginated = (
         paginated
         or ("page" in request.query_params)
@@ -318,10 +319,18 @@ def list_parking_transactions(
         limit=eff_page_size,
         offset=eff_skip,
     )
+    items = (
+        [
+            ParkingTransactionSummary.model_validate(row.model_dump())
+            for row in paginated_result.data
+        ]
+        if finance_only
+        else paginated_result.data
+    )
     if is_paginated:
         return {
-            "items": [row.model_dump(mode="json") for row in paginated_result.data],
-            "data": paginated_result.data,
+            "items": [row.model_dump(mode="json") for row in items],
+            "data": items,
             "total": paginated_result.total,
             "page": paginated_result.page,
             "pageSize": eff_page_size,
@@ -329,34 +338,32 @@ def list_parking_transactions(
             "limit": eff_page_size,
             "offset": eff_skip,
         }
-    return paginated_result.data
+    return items
 
 
 @router.get("/summary", response_model=dict[str, int])
 def get_parking_summary(
     db: Annotated[Session, Depends(get_db)],
     current_user: User = Depends(
-        require_roles(
-            RoleName.OPERATOR, RoleName.SYSTEM_ADMIN, RoleName.BUILDING_ADMIN, RoleName.ACCOUNTANT
-        )
+        require_roles(RoleName.OPERATOR, RoleName.BUILDING_ADMIN, RoleName.ACCOUNTANT)
     ),
 ) -> dict[str, int]:
     del current_user
     return DatabaseCheckInRepository(db).summary()
 
 
-@router.get("/transactions/{transaction_id}", response_model=ParkingTransactionResponse)
+@router.get("/transactions/{transaction_id}")
 def get_parking_transaction(
     transaction_id: UUID,
     service: CheckInService = Depends(get_checkin_service),
     current_user: User = Depends(
-        require_roles(
-            RoleName.OPERATOR, RoleName.SYSTEM_ADMIN, RoleName.BUILDING_ADMIN, RoleName.ACCOUNTANT
-        )
+        require_roles(RoleName.OPERATOR, RoleName.BUILDING_ADMIN, RoleName.ACCOUNTANT)
     ),
-) -> ParkingTransactionResponse:
-    del current_user
-    return service.get_transaction(transaction_id)
+) -> ParkingTransactionResponse | ParkingTransactionSummary:
+    transaction = service.get_transaction(transaction_id)
+    if current_user.role.name == RoleName.ACCOUNTANT:
+        return ParkingTransactionSummary.model_validate(transaction.model_dump())
+    return transaction
 
 
 # Ảnh thủ công của phiên gửi xe: không phụ thuộc ALPR.
@@ -367,16 +374,10 @@ _IMAGE_FILENAME = re.compile(r"^[0-9a-f]{32}\.(jpg|png)$")
 async def upload_session_image(
     session_id: UUID,
     direction: Literal["entry", "exit"],
+    current_user: StationUser,
     image: UploadFile = File(...),
     db: Session = Depends(get_db),
     settings: Settings = Depends(get_settings),
-    current_user: User = Depends(
-        require_roles(
-            RoleName.OPERATOR,
-            RoleName.SYSTEM_ADMIN,
-            RoleName.BUILDING_ADMIN,
-        )
-    ),
 ):
     tx = db.get(ParkingTransaction, session_id)
     if tx is None:
@@ -507,9 +508,7 @@ def get_session_image(
     current_user: User = Depends(
         require_roles(
             RoleName.OPERATOR,
-            RoleName.SYSTEM_ADMIN,
             RoleName.BUILDING_ADMIN,
-            RoleName.ACCOUNTANT,
         )
     ),
 ):

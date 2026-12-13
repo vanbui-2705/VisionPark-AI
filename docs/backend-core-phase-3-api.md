@@ -47,16 +47,18 @@ barrier, incident or pricing workflows themselves.
 | --- | --- | --- | --- | --- |
 | `override_barrier` | — | Yes | Yes | — |
 | `manage_incident` | — | Yes | — | — |
+| `operate_station` | Yes | — | Yes | — |
 | `view_revenue` | Yes | Yes | — | Yes |
 | `manage_pricing` | — | Yes | — | — |
 | `manage_settings` | — | Yes | — | — |
 | `copy_settings` | Yes | — | — | — |
 
-`GET /m5/daily-stats`, `/m5/daily-stats.csv`, `/m5/daily-stats.pdf` and `/m5/cash-shifts`
-require `view_revenue` and check the requested building.
-
-`GET /alpr/media/{image_key}` uses the same roles as the detection endpoints
-(`SYSTEM_ADMIN`, `BUILDING_ADMIN`, `OPERATOR`) and checks building ownership.
+`operate_station` covers ALPR and Fire inference, plate confirmation, access checks,
+check-in, checkout preview and completion, Station payments and session image uploads.
+Building administrators and operators can read detection history and `/alpr/media/{image_key}`
+within their building. `GET /m5/daily-stats`, `/m5/daily-stats.csv`, `/m5/daily-stats.pdf`
+and `/m5/cash-shifts` require `view_revenue` alongside the building check. Accountants
+receive the fields needed for reconciliation in parking, lifecycle and audit reads.
 
 ## Typed Setting, groups A/B/C/G/H/I
 

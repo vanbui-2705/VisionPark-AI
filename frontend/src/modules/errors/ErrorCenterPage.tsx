@@ -4,8 +4,12 @@ import { Breadcrumb } from '../../components/ui/Breadcrumb.tsx'
 import { Badge } from '../../components/ui/Badge.tsx'
 import { Drawer } from '../../components/ui/Drawer.tsx'
 import { getErrorLog, clearErrorLog, subscribeErrorLog, type ClientError } from '../../lib/errorLog.ts'
+import { useAuth } from '../auth/AuthContext.tsx'
+import { can } from '../../lib/permissions.ts'
 
 export function ErrorCenterPage() {
+  const { user } = useAuth()
+  const mayReadSystem = can(user, 'system.read')
   const [rows, setRows] = useState<ClientError[]>(getErrorLog())
   const [selected, setSelected] = useState<ClientError | null>(null)
   useEffect(() => subscribeErrorLog(() => setRows([...getErrorLog()])), [])
@@ -18,7 +22,7 @@ export function ErrorCenterPage() {
         <div className="utility-hero-copy">
           <span className="utility-kicker">Client Diagnostics · VisionPark</span>
           <h1>Error Center</h1>
-          <p>{translate("Lỗi thật được lưu trong database. Dùng mã hỗ trợ để tra cứu log hệ thống.")}</p>
+          <p>{mayReadSystem ? translate("Lỗi đã lưu của hệ thống.") : translate("Lỗi đã lưu trong phạm vi tòa nhà của bạn.")}</p>
         </div>
         <div className="utility-hero-stat">
           <strong>{rows.length}</strong>
@@ -70,7 +74,7 @@ export function ErrorCenterPage() {
           <div style={{ display: 'grid', gap: 8, fontSize: 13 }}>
             <div><b>Code:</b> {selected.code}</div><div><b>Status:</b> {selected.status}</div><div><b>Message:</b> {selected.message}</div><div><b>Source:</b> {selected.source}</div><div><b>Time:</b> {new Date(selected.time).toLocaleString('vi-VN')}</div><div><b>{translate("Mã hỗ trợ:")}</b> {selected.correlationId ?? '—'}</div>
             {selected.correlationId ? <div className="muted">{translate("Gửi mã hỗ trợ này cho quản trị viên để tra cứu log.")}</div> : null}
-            <pre className="code-block">{JSON.stringify(selected, null, 2)}</pre>
+            {mayReadSystem && <pre className="code-block">{JSON.stringify(selected, null, 2)}</pre>}
           </div>
         ) : null}
       </Drawer>

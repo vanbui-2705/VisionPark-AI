@@ -29,8 +29,8 @@ export interface Lane {
 
 export interface HealthStatus {
   status: string
-  database?: { ready: boolean; status?: string }
-  alpr?: { ready: boolean; status?: string; provider?: string; version?: string; model_version?: string; ocr_enabled?: boolean }
+  database?: { ready: boolean; status?: string; message?: string }
+  alpr?: { ready: boolean; status?: string; message?: string; provider?: string; version?: string; model_version?: string; ocr_enabled?: boolean }
   // allow extra fields
   [k: string]: unknown
 }

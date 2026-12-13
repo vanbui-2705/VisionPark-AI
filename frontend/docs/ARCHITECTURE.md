@@ -25,6 +25,7 @@ trước khi thu tiền; client yêu cầu xem lại phí. Phím tắt kích ho�
 phép thao tác, dùng chung khóa chống submit lặp và idempotency key.
 
 M4 ticket settings dùng API building-scoped cho parking zones, vehicle access rules,
-customer classes, vehicles và subscriptions. Gia hạn bắt đầu sau `valid_until` cũ 1 ms vì
+customer classes, vehicles và subscriptions. API vé tháng trả thời điểm có múi giờ UTC.
+Gia hạn bắt đầu sau `valid_until` cũ 1 ms vì
 backend dùng khoảng thời gian inclusive. Audit lưu correlation ID, lọc ngày theo trọn ngày
 local và redact dữ liệu nhạy cảm đệ quy ở cả backend lẫn UI.

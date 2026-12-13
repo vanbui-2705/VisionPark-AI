@@ -1,5 +1,5 @@
 import { t as translate } from "../../lib/i18n"
-import { useEffect, useState } from 'react'
+import { useEffect, useId, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { ApiError } from '../../api/errors.ts'
 import { usersApi } from '../../api/services.ts'
@@ -16,6 +16,7 @@ import { useAuth } from '../auth/AuthContext.tsx'
 export function CreateUserPage() {
   const nav = useNavigate()
   const { user } = useAuth()
+  const passwordId = useId()
   const [displayName, setDisplayName] = useState('')
   const [username, setUsername] = useState('')
   const [email, setEmail] = useState('')
@@ -86,9 +87,9 @@ export function CreateUserPage() {
             <span className="card-kicker">CREDENTIALS</span>
             <h3 style={{ margin: '0 0 8px' }}>{translate("Bảo mật")}</h3>
             <div className="field">
-              <label>{translate("Mật khẩu *")}</label>
+              <label htmlFor={passwordId}>{translate("Mật khẩu *")}</label>
               <div className="input-with-action">
-                <input type={show ? 'text' : 'password'} value={password} onChange={(e) => setPassword(e.target.value)} />
+                <input id={passwordId} name="password" autoComplete="new-password" type={show ? 'text' : 'password'} value={password} onChange={(e) => setPassword(e.target.value)} />
                 <button type="button" className="btn btn-ghost btn-sm" onClick={() => setShow((v) => !v)}>{show ? translate("Ẩn") : translate("Hiện")}</button>
               </div>
             </div>
