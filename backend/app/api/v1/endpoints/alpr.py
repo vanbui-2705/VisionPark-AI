@@ -467,12 +467,21 @@ async def detect_fire_smoke(
             code="DEMO_MODE_DISABLED",
             message="Demo mode is unavailable in production.",
         )
+    scoped_building = getattr(request.state, "building_id", None) if request else None
+    if scoped_building is not None:
+        if building_id is not None and building_id != str(scoped_building):
+            raise AppError(
+                status_code=403,
+                code="BUILDING_ACCESS_DENIED",
+                message="The account has no access to this building.",
+            )
+        building_id = str(scoped_building)
     image_bytes = await image.read(settings.upload_max_bytes + 1)
-    if len(image_bytes) > settings.upload_max_bytes:
+    if not image_bytes or len(image_bytes) > settings.upload_max_bytes:
         raise AppError(
             status_code=422,
-            code="FILE_TOO_LARGE",
-            message="Image exceeds the configured upload size limit.",
+            code="INVALID_IMAGE_SIZE",
+            message="Image exceeds the configured upload size limit or is empty.",
         )
     fire_runtime = getattr(request.app.state, "fire_runtime", None) if request else None
     try:
