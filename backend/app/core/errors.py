@@ -57,6 +57,9 @@ def register_exception_handlers(app: FastAPI) -> None:
             return
         if request.url.path.endswith("/alpr/detections"):
             return
+        if code == "FIRE_RUNTIME_NOT_READY" and request.url.path.endswith("/alpr/fire-detection"):
+            # The station displays this outage and retries. Samples are logged as HTTP requests.
+            return
         from app.database.session import database
         from app.modules.operations.models import ErrorEvent, Notification
 

@@ -145,6 +145,27 @@ def test_admin_cannot_disable_or_demote_self(client, admin_token):
     assert invalid.status_code == 422
 
 
+def test_profile_edit_preserves_token_but_role_change_revokes_it(
+    client, default_building_admin_headers, operator_headers
+):
+    account = client.get("/api/v1/auth/me", headers=operator_headers).json()
+    admin_headers = default_building_admin_headers
+    path = f"/api/v1/users/{account['id']}"
+    edited = client.patch(
+        path,
+        headers=admin_headers,
+        json={"display_name": "Renamed operator", "role": "OPERATOR", "active": True},
+    )
+    assert edited.status_code == 200, edited.text
+    current = client.get("/api/v1/auth/me", headers=operator_headers)
+    assert current.status_code == 200
+    assert current.json()["display_name"] == "Renamed operator"
+
+    changed = client.patch(path, headers=admin_headers, json={"role": "ACCOUNTANT"})
+    assert changed.status_code == 200, changed.text
+    assert client.get("/api/v1/auth/me", headers=operator_headers).status_code == 401
+
+
 def test_public_registration_is_disabled_and_cannot_assign_admin(client):
     payload = {"username": "visitor", "display_name": "Visitor", "password": "Visitor123"}
     assert client.post("/api/v1/auth/register", json=payload).status_code == 403

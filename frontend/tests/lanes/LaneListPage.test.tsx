@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest'
-import { render, screen, waitFor } from '@testing-library/react'
+import { render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter } from 'react-router-dom'
 import { AuthProvider } from '../../src/modules/auth/AuthContext.tsx'
@@ -67,6 +67,31 @@ describe('LaneListPage', () => {
     await user.selectOptions(selects[0], 'IN')
     expect(screen.getByText('LANE_IN_01')).toBeInTheDocument()
     expect(screen.queryByText('LANE_OUT_01')).not.toBeInTheDocument()
+  })
+
+  it('links a lane for Operator access with no edit button', async () => {
+    mockFetch((u) => (
+      u.includes('/auth/me') ? j({ ...ADMIN, role: 'OPERATOR' })
+        : u.includes('/lanes') ? j([{ id: '1', name: 'LANE_IN_01', direction: 'IN', is_active: true }])
+          : j({})
+    ))
+    renderLanes()
+    expect(await screen.findByRole('link', { name: 'LANE_IN_01' })).toHaveAttribute('href', '/admin/lanes/1')
+    expect(screen.queryByRole('button', { name: 'Sửa' })).not.toBeInTheDocument()
+  })
+
+  it('associates the edit label with the editable lane field', async () => {
+    mockFetch((u) => (
+      u.includes('/auth/me') ? j(ADMIN)
+        : u.includes('/lanes') ? j([{ id: '1', name: 'LANE_IN_01', direction: 'IN', is_active: true }])
+          : j({})
+    ))
+    renderLanes()
+    await userEvent.click(await screen.findByRole('button', { name: 'Sửa' }))
+    const dialog = screen.getByRole('dialog', { name: /Sửa làn LANE_IN_01/ })
+    const field = within(dialog).getByLabelText(/Tên làn/i)
+    expect(field).toHaveValue('LANE_IN_01')
+    expect(document.getElementById(field.id)).toBe(field)
   })
 
   it('shows "Tên làn đã tồn tại" on 409 DUPLICATE_LANE_NAME', async () => {

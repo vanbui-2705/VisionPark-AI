@@ -4,15 +4,20 @@ import CheckoutConfirmationDialog from './CheckoutConfirmationDialog'
 
 type Props = {
   session: ExitSession
+  laneName: string
+  photoError?: string
+  photoBusy?: boolean
   onBusyChange: (busy: boolean) => void
   onCompleted: () => void
   onNext: () => void
+  onBack: () => void
   onRequireExitImage: () => void
+  onRequireEntryImage?: () => void
 }
 
 const currency = new Intl.NumberFormat('vi-VN', { style: 'currency', currency: 'VND' })
 
-export default function ExitSummary({ session, onBusyChange, onCompleted, onNext, onRequireExitImage }: Props) {
+export default function ExitSummary({ session, laneName, photoError, photoBusy = false, onBusyChange, onCompleted, onNext, onBack, onRequireExitImage, onRequireEntryImage }: Props) {
   const [preview, setPreview] = useState(session)
   const [outcome, setOutcome] = useState<CheckOutResult | null>(null)
   const [busy, setBusy] = useState(false)
@@ -26,7 +31,8 @@ export default function ExitSummary({ session, onBusyChange, onCompleted, onNext
   const completed = Boolean(outcome)
   const missingExitImage = !preview.exit_image_url
   const mismatchUnresolved = preview.vehicle_type_mismatch && overrideReason.trim().length < 10
-  const actionBlocked = busy || completed || needsRefresh || mismatchUnresolved || missingExitImage
+  const locked = busy || photoBusy
+  const actionBlocked = locked || completed || needsRefresh || mismatchUnresolved || missingExitImage
   const minutes = outcome ? Math.max(0, Math.floor((Date.parse(outcome.transaction.exit_time) - Date.parse(preview.check_in_time)) / 60000)) : preview.duration_minutes
   const days = Math.floor(minutes / 1440)
   const duration = `${days ? `${days} ngày ` : ''}${Math.floor(minutes % 1440 / 60)} giờ ${minutes % 60} phút`
@@ -38,7 +44,7 @@ export default function ExitSummary({ session, onBusyChange, onCompleted, onNext
     : preview.session_id
 
   const act = async (refresh = false) => {
-    if (submitting.current || completed || (!refresh && (needsRefresh || missingExitImage || mismatchUnresolved))) return
+    if (submitting.current || photoBusy || completed || (!refresh && (needsRefresh || missingExitImage || mismatchUnresolved))) return
     submitting.current = true
     setBusy(true); onBusyChange(true); setError('')
     try {
@@ -101,10 +107,21 @@ export default function ExitSummary({ session, onBusyChange, onCompleted, onNext
       {!completed && <p className="station-checkout-instruction">
         {needsCash ? 'Đối chiếu ảnh và xác nhận đã nhận đủ tiền trước khi mở cổng.' : 'Xe miễn phí hoặc đã thanh toán. Đối chiếu ảnh trước khi mở cổng.'}
       </p>}
+      {!preview.check_in_image_url && !completed && (
+        <div role="status" className="alert alert-warning station-action-alert">
+          <strong>Chưa có ảnh xe vào.</strong>
+          <span> Nếu có ảnh thật được chụp khi xe vào, hãy bổ sung để đối chiếu.</span>
+          {onRequireEntryImage && (
+            <button type="button" className="btn btn-small" disabled={locked} onClick={onRequireEntryImage}>
+              Bổ sung ảnh xe vào
+            </button>
+          )}
+        </div>
+      )}
       {missingExitImage && !completed && <div role="alert" className="alert alert-danger station-action-alert">
         <strong>Chưa có ảnh xe ra.</strong>
         <span> Checkout đang bị khóa để tránh mở cổng nhầm xe.</span>
-        <button type="button" className="btn btn-small" onClick={onRequireExitImage}>Chụp hoặc chọn ảnh xe ra</button>
+        <button type="button" className="btn btn-small" disabled={locked} onClick={onRequireExitImage}>Chụp hoặc chọn ảnh xe ra</button>
       </div>}
       {preview.vehicle_type_mismatch && !completed && <div role="alert" className="alert alert-danger station-action-alert">
         <strong>Loại xe không khớp.</strong>
@@ -119,13 +136,15 @@ export default function ExitSummary({ session, onBusyChange, onCompleted, onNext
         <strong>Đang xử lý mất vé / thẻ.</strong><span> Phí mất vé đã được đưa vào bản tính phí.</span>
       </div>}
       {preview.message && <p role="status" className="station-preview-message">{preview.message}</p>}
+      {photoError && <p role="alert" className="alert alert-danger">{photoError}</p>}
       {error && <p role="alert" className="alert alert-danger">{error}</p>}
 
       <div className="scan-result-actions station-checkout-actions">
         {!completed && (needsCash
           ? <button type="button" className="btn btn-primary" data-station-shortcut="cash" aria-keyshortcuts="F8" disabled={actionBlocked} onClick={() => setConfirmOpen(true)}>{busy ? 'Đang xử lý…' : 'Xác nhận thu tiền và mở cổng (F8)'}</button>
           : <button type="button" className="btn btn-primary" data-station-shortcut="gate" aria-keyshortcuts="F10" disabled={actionBlocked} onClick={() => setConfirmOpen(true)}>{busy ? 'Đang xử lý…' : 'Mở cổng (F10)'}</button>)}
-        {needsRefresh && <button type="button" className="btn" disabled={busy} onClick={() => void act(true)}>Cập nhật phí</button>}
+        {needsRefresh && <button type="button" className="btn" disabled={locked} onClick={() => void act(true)}>Cập nhật phí</button>}
+        {!completed && <button type="button" className="btn" disabled={locked} onClick={onBack}>Quay lại tra xe</button>}
         {completed && <button type="button" className="btn btn-primary" data-station-shortcut="next" aria-keyshortcuts="F9" onClick={onNext}>Xe tiếp theo (F9)</button>}
       </div>
       {busy && <p role="status" className="station-busy-status"><span className="station-spinner" aria-hidden="true" />Đang gửi xác nhận checkout…</p>}
@@ -148,7 +167,7 @@ export default function ExitSummary({ session, onBusyChange, onCompleted, onNext
       busy={busy}
       needsCash={needsCash}
       plate={plate}
-      laneId={preview.laneId}
+      laneName={laneName}
       feeLabel={feeLabel}
       hasEntryImage={Boolean(preview.check_in_image_url)}
       hasExitImage={Boolean(preview.exit_image_url)}

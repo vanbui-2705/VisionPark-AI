@@ -487,7 +487,7 @@ def test_e2e_cash_workflow_lost_ticket_penalty(
 
 
 def test_e2e_cash_workflow_subscription_vehicle(
-    client, db_session, operator_headers, active_lanes, pricing_setup
+    client, db_session, operator_headers, active_lanes, pricing_setup, parking_zone
 ):
     """
     Kịch bản 4: Xe vé tháng (Subscription).
@@ -523,7 +523,7 @@ def test_e2e_cash_workflow_subscription_vehicle(
         building_id=DEFAULT_BUILDING_ID,
         product_id=product.id,
         vehicle_id=vehicle.id,
-        zone_id=uuid4(),
+        zone_id=parking_zone.id,
         valid_from=datetime.now(UTC) - timedelta(days=10),
         valid_until=datetime.now(UTC) + timedelta(days=20),
         grace_days=3,

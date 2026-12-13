@@ -16,6 +16,7 @@ from app.modules.pricing.models import (
     TicketProduct,
     Vehicle,
 )
+from app.modules.users.models import User
 
 
 def get_lane_by_direction(db_session, direction: LaneDirection):
@@ -62,7 +63,8 @@ def test_price_snapshot_isolation_when_pricing_changes(client, db_session, opera
     db_session.commit()
 
     # 2. Tạo một phiên bản giá mới toanh trên hệ thống tăng giá gấp 10 lần (100.000đ)
-    admin_user_id = db_session.scalar(select(ParkingTransaction.id)) or uuid4()
+    admin_user_id = db_session.scalar(select(User.id).where(User.username == "admin"))
+    assert admin_user_id is not None
     cust_class = CustomerClass(
         building_id=DEFAULT_BUILDING_ID,
         code="VIP_HIGH",
@@ -108,7 +110,7 @@ def test_price_snapshot_isolation_when_pricing_changes(client, db_session, opera
     assert len(pdata["fee_lines"]) > 0
 
 
-def test_checkout_valid_monthly_subscription(client, db_session, operator_headers):
+def test_checkout_valid_monthly_subscription(client, db_session, operator_headers, parking_zone):
     """
     BR-07, BR-14: Vé tháng còn hạn, biển số khớp -> Phí = 0đ, mở barrier đi thẳng.
     """
@@ -140,7 +142,7 @@ def test_checkout_valid_monthly_subscription(client, db_session, operator_header
         building_id=DEFAULT_BUILDING_ID,
         product_id=product.id,
         vehicle_id=vehicle.id,
-        zone_id=uuid4(),
+        zone_id=parking_zone.id,
         valid_from=datetime.now(UTC) - timedelta(days=15),
         valid_until=datetime.now(UTC) + timedelta(days=15),
         grace_days=3,
@@ -178,7 +180,9 @@ def test_checkout_valid_monthly_subscription(client, db_session, operator_header
     assert cdata["status"] == TransactionStatus.COMPLETED
 
 
-def test_checkout_expired_monthly_subscription_beyond_grace(client, db_session, operator_headers):
+def test_checkout_expired_monthly_subscription_beyond_grace(
+    client, db_session, operator_headers, parking_zone
+):
     """
     BR-07: Vé tháng hết hạn quá ân hạn -> Tính như vé lượt theo snapshot cho lần ra này.
     """
@@ -210,7 +214,7 @@ def test_checkout_expired_monthly_subscription_beyond_grace(client, db_session, 
         building_id=DEFAULT_BUILDING_ID,
         product_id=product.id,
         vehicle_id=vehicle.id,
-        zone_id=uuid4(),
+        zone_id=parking_zone.id,
         valid_from=datetime.now(UTC) - timedelta(days=40),
         valid_until=datetime.now(UTC) - timedelta(days=10),
         grace_days=3,

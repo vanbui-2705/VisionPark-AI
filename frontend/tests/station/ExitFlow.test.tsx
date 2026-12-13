@@ -19,7 +19,7 @@ const response = (body: unknown) => new Response(JSON.stringify(body))
 const completed = { transaction: { id: 'parked', exit_lane_id: 'out', exit_time: '2026-11-02T01:31:00Z' }, fee: 17000, status: 'COMPLETED', barrier_opened: true, message: 'Done' }
 const user = { id: 'operator', username: 'operator', display_name: 'Operator', active: true, building_id: 'building', role: 'OPERATOR' as const }
 const auth = { user, initialized: true, isAuthenticated: true, loading: false } as AuthContextValue
-const summaryProps = { onBusyChange: vi.fn(), onCompleted: vi.fn(), onNext: vi.fn(), onRequireExitImage: vi.fn() }
+const summaryProps = { laneName: 'Exit', onBusyChange: vi.fn(), onCompleted: vi.fn(), onNext: vi.fn(), onBack: vi.fn(), onRequireExitImage: vi.fn() }
 
 function confirmCheckout() {
   fireEvent.click(screen.getByRole('button', { name: /Xác nhận thu tiền/ }))
@@ -93,7 +93,7 @@ describe('Station OUT flow', () => {
       if (path.endsWith('/check-in')) return response({ transaction: { id: 'new-entry' } })
       return response([])
     })
-    render(<AuthContext.Provider value={auth}><StationPage /></AuthContext.Provider>)
+    const { container } = render(<AuthContext.Provider value={auth}><StationPage /></AuthContext.Provider>)
     await screen.findByRole('option', { name: 'Exit - OUT' })
     fireEvent.change(screen.getByLabelText('Lane'), { target: { value: 'out' } })
     fireEvent.change(screen.getByLabelText('Biển số nhập tay'), { target: { value: '29A12345' } })
@@ -104,8 +104,17 @@ describe('Station OUT flow', () => {
     expect(screen.getByText('1 ngày 1 giờ 30 phút')).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'Mở cổng (F10)' })).not.toBeInTheDocument()
     expect(screen.getAllByRole('img')).toHaveLength(2)
+    const [exitPhoto] = Array.from(container.querySelectorAll<HTMLInputElement>('input[type=file]')).slice(1)
+    fireEvent.change(exitPhoto, { target: { files: [new File(['text'], 'bad.txt', { type: 'text/plain' })] } })
+    expect(screen.getByRole('alert')).toHaveTextContent('Chỉ chọn ảnh JPEG/PNG')
+    fireEvent.click(screen.getByRole('button', { name: 'Quay lại tra xe' }))
+    expect(screen.getByLabelText('Biển số nhập tay')).toHaveValue('29A12345')
+    expect(screen.getByLabelText('Lane')).toHaveValue('out')
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Tra xe và tính phí' }))
+    await screen.findByRole('region', { name: 'Thông tin xe ra' })
     fireEvent.keyDown(window, { key: 'F8' })
-    expect(screen.getByRole('dialog', { name: 'Thu tiền và mở cổng' })).toBeInTheDocument()
+    expect(screen.getByRole('dialog', { name: 'Thu tiền và mở cổng' })).toHaveTextContent('Làn raExit')
     fireEvent.click(screen.getByRole('button', { name: /Xác nhận đã thu/ }))
     await screen.findByText('Backend đã xác nhận checkout và ghi nhận mở barrier mô phỏng.')
     fireEvent.keyDown(window, { key: 'F9' })
@@ -126,7 +135,7 @@ describe('Station OUT flow', () => {
       .mockResolvedValueOnce(response(completed))
     const done = vi.fn()
     const busy = vi.fn()
-    render(<ExitSummary session={session} onBusyChange={busy} onCompleted={done} onNext={vi.fn()} onRequireExitImage={vi.fn()} />)
+    render(<ExitSummary session={session} {...summaryProps} onBusyChange={busy} onCompleted={done} />)
     fireEvent.click(screen.getByRole('button', { name: /Xác nhận thu tiền/ }))
     const confirm = screen.getByRole('button', { name: /Xác nhận đã thu/ })
     expect(fetch).not.toHaveBeenCalled()
@@ -183,8 +192,8 @@ describe('Station OUT flow', () => {
     expect(screen.getByText(/Chưa có ảnh lúc ra/)).toBeInTheDocument()
     expect(can({ ...user, role: 'ACCOUNTANT' }, 'checkout.create')).toBe(false)
     expect(can(user, 'checkout.create')).toBe(true)
-    expect(can({ ...user, role: 'BUILDING_ADMIN' }, 'checkout.create')).toBe(true)
-    expect(can({ ...user, role: 'SYSTEM_ADMIN' }, 'checkout.create')).toBe(true)
+    expect(can({ ...user, role: 'BUILDING_ADMIN' }, 'checkout.create')).toBe(false)
+    expect(can({ ...user, role: 'SYSTEM_ADMIN' }, 'checkout.create')).toBe(false)
   })
 
   it('blocks checkout without an exit image and explains how to continue', () => {

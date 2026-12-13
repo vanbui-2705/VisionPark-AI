@@ -46,24 +46,33 @@ export type TransactionStatus = "PARKED" | "COMPLETED" | "CANCELLED";
 
 export interface ParkingTransaction {
     id: string;
-    license_plate: string;
+    license_plate: string | null;
+    ticket_code?: string | null;
     original_ai_plate?: string | null;
-    normalized_plate: string;
+    normalized_plate: string | null;
+    vehicle_type?: string;
     status: TransactionStatus;
-    lane_id: string;
+    lane_id?: string;
     building_id?: string | null;
     lane_name?: string;
     detection_id?: string | null;
     image_url?: string | null;
     confidence?: number | null;
     check_in_time: string;
+    exit_time?: string | null;
     check_in_operator_id?: string | null;
     check_in_operator_name?: string | null;
-    source: CheckInSource;
-    is_manual_override: boolean;
+    source?: CheckInSource;
+    is_manual_override?: boolean;
     notes?: string | null;
     created_at: string;
     fee?: number | null;
+}
+
+export interface OperationalParkingTransaction extends ParkingTransaction {
+    lane_id: string;
+    source: CheckInSource;
+    is_manual_override: boolean;
 }
 
 export interface CheckInRequest {
@@ -84,7 +93,7 @@ export interface CheckInRequest {
 }
 
 export interface CheckInResponse {
-    transaction: ParkingTransaction;
+    transaction: OperationalParkingTransaction;
     message: string;
 }
 

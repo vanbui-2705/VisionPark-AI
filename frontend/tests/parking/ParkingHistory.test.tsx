@@ -1,8 +1,10 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest'
-import { render, screen, waitFor } from '@testing-library/react'
+import { render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { MemoryRouter } from 'react-router-dom'
+import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import { ParkingHistoryPage } from '../../src/modules/parking/ParkingHistoryPage'
+import { ParkingDetailPage } from '../../src/modules/parking/ParkingDetailPage'
+import { AuthContext, type AuthContextValue } from '../../src/modules/auth/AuthContext.tsx'
 
 const txs = [
   {
@@ -33,7 +35,7 @@ const j = (body: unknown, status = 200) =>
     headers: { 'Content-Type': 'application/json' },
   })
 
-function start(handler: (url: URL) => Response) {
+function start(handler: (url: URL) => Response, role = 'OPERATOR') {
   vi.spyOn(globalThis, 'fetch').mockImplementation(async (u) => {
     const url = new URL(String(u))
     return url.pathname.includes('/parking/transactions')
@@ -42,11 +44,12 @@ function start(handler: (url: URL) => Response) {
         ? j([{ id: 'lane-1', name: 'IN', direction: 'IN', is_active: true }])
         : j([])
   })
-  render(
+  const auth = { user: { role } } as AuthContextValue
+  render(<AuthContext.Provider value={auth}>
     <MemoryRouter>
       <ParkingHistoryPage />
     </MemoryRouter>
-  )
+  </AuthContext.Provider>)
 }
 
 describe('Parking server history', () => {
@@ -59,6 +62,14 @@ describe('Parking server history', () => {
     start(() => j({ items: txs, total: 205 }))
     expect(await screen.findByText('29A12345')).toBeInTheDocument()
     expect(screen.getByText(/205/)).toBeInTheDocument()
+  })
+
+  it('shows the financial view without requesting lanes as Accountant', async () => {
+    start(() => j({ items: [{ ...txs[0], vehicle_type: 'CAR', fee: 5000 }], total: 1 }), 'ACCOUNTANT')
+    expect(await screen.findByText('5.000 ₫')).toBeInTheDocument()
+    expect(screen.queryByLabelText('Làn')).not.toBeInTheDocument()
+    expect(screen.queryByText('AI_ACCEPTED')).not.toBeInTheDocument()
+    expect(vi.mocked(fetch).mock.calls.some(([url]) => String(url).includes('/lanes'))).toBe(false)
   })
 
   it('sends search to server and displays matching rows', async () => {
@@ -74,6 +85,40 @@ describe('Parking server history', () => {
     await waitFor(() => expect(screen.queryByText('29A12345')).not.toBeInTheDocument())
     expect(screen.getByText('30F88888')).toBeInTheDocument()
     expect(queries).toContain('30F')
+  })
+
+  it('finds a bicycle by ticket and opens its detail without requesting audit as Operator', async () => {
+    const bike = { ...txs[1], id: 'bike', license_plate: null, normalized_plate: null, ticket_code: 'BIKE-001' }
+    const queries: string[] = []
+    const endpoints: string[] = []
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+      const url = new URL(String(input))
+      endpoints.push(url.pathname)
+      if (url.pathname.endsWith('/parking/transactions/bike')) return j(bike)
+      if (url.pathname.endsWith('/parking/transactions')) {
+        const query = url.searchParams.get('q') ?? ''
+        queries.push(query)
+        return query === bike.ticket_code ? j({ items: [bike], total: 1 }) : j({ items: [], total: 0 })
+      }
+      return j([])
+    })
+    const auth = { user: { role: 'OPERATOR' } } as AuthContextValue
+    render(<AuthContext.Provider value={auth}>
+      <MemoryRouter initialEntries={['/parking']}>
+        <Routes>
+          <Route path="/parking" element={<ParkingHistoryPage />} />
+          <Route path="/parking/:id" element={<ParkingDetailPage />} />
+        </Routes>
+      </MemoryRouter>
+    </AuthContext.Provider>)
+
+    await userEvent.type(screen.getByLabelText('Biển số / Mã vé'), bike.ticket_code)
+    const row = await screen.findByRole('row', { name: /BIKE-001/ })
+    expect(queries).toContain(bike.ticket_code)
+    await userEvent.click(within(row).getByRole('link', { name: 'Chi tiết' }))
+    expect(await screen.findByRole('heading', { name: bike.ticket_code })).toBeInTheDocument()
+    expect(screen.queryByRole('heading', { name: /Audit/ })).not.toBeInTheDocument()
+    expect(endpoints.some(path => path.includes('/audit-logs'))).toBe(false)
   })
 
   it('keeps filters visible for an empty result', async () => {

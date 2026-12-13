@@ -11,9 +11,12 @@ from sqlalchemy import create_engine, func, inspect, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
+from app.core.security import hash_password
 from app.database.idempotency import fingerprint_payload
 from app.modules.alpr.models import Detection
 from app.modules.audit_logs.models import AuditLog
+from app.modules.buildings.models import UserBuilding
+from app.modules.checkin.counter_models import CounterEvent, ParkingCounter
 from app.modules.checkin.models import ParkingTransaction
 from app.modules.checkin.repository import DatabaseCheckInRepository
 from app.modules.lanes.models import Lane
@@ -72,9 +75,22 @@ def test_changed_notes_conflict_instead_of_silent_replay(client, operator_header
     assert changed.headers["X-Correlation-ID"] == changed.json()["correlation_id"]
 
 
-def test_idempotency_key_cannot_replay_another_actor(client, operator_headers, in_lane):
+def test_idempotency_key_cannot_replay_another_actor(client, db_session, operator_headers, in_lane):
     assert check_in(client, operator_headers, in_lane).status_code == 201
-    token = login(client, "admin", "admin-test-password")["access_token"]
+    operator_role = db_session.scalar(select(Role).where(Role.name == "OPERATOR"))
+    second_operator = User(
+        username="operator2",
+        display_name="Second test operator",
+        password_hash=hash_password("operator2-test-password"),
+        role=operator_role,
+        is_active=True,
+    )
+    db_session.add(second_operator)
+    db_session.flush()
+    db_session.add(UserBuilding(user_id=second_operator.id, building_id=in_lane.building_id))
+    db_session.commit()
+
+    token = login(client, "operator2", "operator2-test-password")["access_token"]
     changed = check_in(client, {"Authorization": f"Bearer {token}"}, in_lane)
     assert changed.status_code == 409
     assert changed.json()["code"] == "IDEMPOTENCY_KEY_REUSED"
@@ -300,15 +316,17 @@ def test_postgres_concurrent_requests_are_atomic(
     if not database_url.startswith("postgresql"):
         pytest.skip("Race evidence requires real PostgreSQL")
     gate = Barrier(2)
-    original = DatabaseCheckInRepository.get_active_by_plate
+    get_by_key = DatabaseCheckInRepository.get_by_idempotency_key
 
-    def synchronized_read(repo, plate):
-        result = original(repo, plate)
-        if result is None:
+    def synchronized_lookup(repo, key):
+        result = get_by_key(repo, key)
+        # Both requests must read before either can lock or create the counter.
+        if not repo.session.info.get("check_in_race_started"):
+            repo.session.info["check_in_race_started"] = True
             gate.wait(timeout=10)
         return result
 
-    monkeypatch.setattr(DatabaseCheckInRepository, "get_active_by_plate", synchronized_read)
+    monkeypatch.setattr(DatabaseCheckInRepository, "get_by_idempotency_key", synchronized_lookup)
 
     def submit(index):
         key = f"race-{index}" if race == "same-plate" else "race-key"
@@ -318,6 +336,8 @@ def test_postgres_concurrent_requests_are_atomic(
     with ThreadPoolExecutor(max_workers=2) as pool:
         responses = list(pool.map(submit, [0, 1]))
     assert db_session.scalar(select(func.count()).select_from(ParkingTransaction)) == 1
+    assert db_session.execute(select(ParkingCounter.occupied)).scalar_one() == 1
+    assert db_session.scalar(select(func.count()).select_from(CounterEvent)) == 1
     assert (
         db_session.scalar(
             select(func.count()).select_from(AuditLog).where(AuditLog.action == "CREATE_CHECKIN")

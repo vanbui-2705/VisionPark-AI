@@ -1,6 +1,7 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { ApiError } from '../../src/api/errors.ts'
 import { apiClient, setUnauthorizedHandler } from '../../src/api/client.ts'
+import { healthApi } from '../../src/api/healthApi.ts'
 import { getToken, setToken } from '../../src/api/token.ts'
 
 function mockFetchOnce(handler: (req: Request) => Response | Promise<Response>) {
@@ -31,6 +32,29 @@ describe('api/client', () => {
     const data = await apiClient.get<{ hello: string }>('/api/v1/lanes')
     expect(data.hello).toBe('world')
     restore()
+  })
+
+  it('exposes degraded readiness without creating a report for the probe', async () => {
+    setToken('tok123')
+    const requests: string[] = []
+    const restore = mockFetchOnce(req => {
+      requests.push(new URL(req.url).pathname)
+      return Response.json({
+        status: 'not_ready',
+        database: { status: 'ready' },
+        alpr: { status: 'not_ready', provider: 'real', version: 'model-v1' },
+      }, { status: 503 })
+    })
+    try {
+      await expect(healthApi.ready()).resolves.toMatchObject({
+        status: 'not_ready',
+        database: { ready: true },
+        alpr: { ready: false, provider: 'real', model_version: 'model-v1' },
+      })
+      expect(requests).toEqual(['/health/ready'])
+    } finally {
+      restore()
+    }
   })
 
   it('parses standard error contract', async () => {

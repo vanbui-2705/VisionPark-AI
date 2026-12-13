@@ -98,3 +98,6 @@ def require_permissions(*permissions: str) -> Callable[..., User]:
         return current_user
 
     return permission_checker
+
+
+StationUser = Annotated[User, Depends(require_permissions("operate_station"))]

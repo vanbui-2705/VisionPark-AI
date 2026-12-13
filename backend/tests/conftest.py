@@ -16,6 +16,8 @@ from sqlalchemy.orm import Session
 from app.core.config import Settings, get_settings
 from app.database.session import database
 from app.modules.auth.dependencies import require_roles
+from app.modules.buildings.models import DEFAULT_BUILDING_ID
+from app.modules.pricing.models import ParkingZone
 from app.modules.users.models import User
 from app.modules.users.schemas import RoleName
 
@@ -96,7 +98,7 @@ def app(settings: Settings) -> FastAPI:
     from app.core.security import hash_password
     from app.database.seed import seed_database
     from app.main import create_app
-    from app.modules.buildings.models import DEFAULT_BUILDING_ID, UserBuilding
+    from app.modules.buildings.models import UserBuilding
     from app.modules.lanes.models import Lane
     from app.modules.users.models import Role
     from tests.alpr_double import FakeALPRRuntime
@@ -174,6 +176,14 @@ def db_session(client: TestClient) -> Generator[Session, None, None]:
         yield session
     finally:
         session.close()
+
+
+@pytest.fixture
+def parking_zone(db_session: Session) -> ParkingZone:
+    zone = ParkingZone(building_id=DEFAULT_BUILDING_ID, code="TEST-ZONE", name="Test zone")
+    db_session.add(zone)
+    db_session.commit()
+    return zone
 
 
 def login(client: TestClient, username: str, password: str) -> dict[str, object]:

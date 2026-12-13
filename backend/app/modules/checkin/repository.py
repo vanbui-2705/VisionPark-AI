@@ -230,7 +230,7 @@ class DatabaseCheckInRepository(CheckInRepository):
             .order_by(ParkingTransaction.check_in_time.asc())
         )
         if for_update:
-            stmt = stmt.with_for_update()
+            stmt = stmt.with_for_update(of=ParkingTransaction)
         return list(self.session.scalars(stmt).all())
 
     def get_checkout_eligible_by_ticket(
@@ -255,7 +255,7 @@ class DatabaseCheckInRepository(CheckInRepository):
             .order_by(ParkingTransaction.check_in_time.asc())
         )
         if for_update:
-            stmt = stmt.with_for_update()
+            stmt = stmt.with_for_update(of=ParkingTransaction)
         return list(self.session.scalars(stmt).all())
 
     def get_by_idempotency_key_checkout(self, key: str) -> ParkingTransaction | None:
@@ -347,6 +347,7 @@ class DatabaseCheckInRepository(CheckInRepository):
                 or_(
                     ParkingTransaction.license_plate.ilike(pattern),
                     ParkingTransaction.normalized_plate.ilike(pattern),
+                    ParkingTransaction.ticket_code.ilike(pattern),
                 )
             )
         if lane_id:

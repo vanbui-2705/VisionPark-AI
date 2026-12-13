@@ -2,9 +2,10 @@
 
 import csv
 import io
-from datetime import UTC, date, datetime
+from datetime import UTC, date, datetime, timedelta
 from typing import Annotated
 from uuid import UUID
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from fastapi import APIRouter, Depends, Query, Response
 from pydantic import BaseModel, Field
@@ -25,8 +26,10 @@ from app.modules.users.schemas import RoleName
 
 router = APIRouter(prefix="/m5", tags=["M5 reports and devices"])
 Db = Annotated[Session, Depends(get_db)]
-Admin = Annotated[object, Depends(require_roles(RoleName.SYSTEM_ADMIN, RoleName.BUILDING_ADMIN))]
+Admin = Annotated[User, Depends(require_roles(RoleName.SYSTEM_ADMIN, RoleName.BUILDING_ADMIN))]
 RevenueReader = Annotated[User, Depends(require_permissions("view_revenue"))]
+
+REVENUE_COLUMNS = ("stat_date", "vehicle_type", "entries", "exits", "revenue")
 
 
 def allowed(db, actor, building_id):
@@ -114,7 +117,10 @@ def stats(
         q = q.where(DailyStat.stat_date >= start)
     if end:
         q = q.where(DailyStat.stat_date <= end)
-    return [row_dict(x) for x in db.scalars(q.order_by(DailyStat.stat_date.desc()).limit(1000))]
+    rows = db.scalars(q.order_by(DailyStat.stat_date.desc()).limit(1000))
+    if actor.role.name == RoleName.ACCOUNTANT:
+        return [{key: getattr(row, key) for key in REVENUE_COLUMNS} for row in rows]
+    return [row_dict(row) for row in rows]
 
 
 @router.get("/daily-stats.csv")
@@ -128,7 +134,11 @@ def stats_csv(
     data = stats(building_id, db, actor, start, end)
     f = io.StringIO()
     w = csv.writer(f)
-    keys = ["stat_date", "vehicle_type", "entries", "exits", "revenue", "occupancy_peak"]
+    keys = (
+        REVENUE_COLUMNS
+        if actor.role.name == RoleName.ACCOUNTANT
+        else (*REVENUE_COLUMNS, "occupancy_peak")
+    )
     w.writerow(keys)
     for r in data:
         w.writerow([r[k] for k in keys])
@@ -182,7 +192,7 @@ def heartbeat(payload: Heartbeat, db: Db, actor: Admin):
 def devices(
     building_id: UUID,
     db: Db,
-    actor: CurrentUser,
+    actor: Admin,
     offline_after_seconds: int = Query(90, ge=15, le=86400),
 ):
     allowed(db, actor, building_id)
@@ -221,29 +231,24 @@ def stats_pdf(
     buffer = io.BytesIO()
     doc = SimpleDocTemplate(buffer, pagesize=landscape(A4), leftMargin=32, rightMargin=32)
     style = getSampleStyleSheet()
+    finance_only = actor.role.name == RoleName.ACCOUNTANT
+    title = "VisionPark - Revenue Report" if finance_only else "VisionPark - M5 Daily Report"
     content = [
-        Paragraph("VisionPark - M5 Daily Report", style["Title"]),
+        Paragraph(title, style["Title"]),
         Paragraph(
             f"Building: {building_id} | From: {start or 'all'} | To: {end or 'all'}",
             style["Normal"],
         ),
         Spacer(1, 16),
     ]
-    data = [["Date", "Vehicle type", "Entries", "Exits", "Revenue (VND)", "Occupancy peak*"]]
-    data.extend(
-        [
-            [
-                str(x["stat_date"]),
-                str(x["vehicle_type"]),
-                str(x["entries"]),
-                str(x["exits"]),
-                str(x["revenue"]),
-                str(x["occupancy_peak"]),
-            ]
-            for x in rows
-        ]
-    )
-    table = Table(data, repeatRows=1, hAlign="LEFT", colWidths=[100, 100, 80, 80, 120, 120])
+    keys = REVENUE_COLUMNS if finance_only else (*REVENUE_COLUMNS, "occupancy_peak")
+    headings = ["Date", "Vehicle type", "Entries", "Exits", "Revenue (VND)"]
+    widths = [100, 100, 80, 80, 120]
+    if not finance_only:
+        headings.append("Occupancy peak*")
+        widths.append(120)
+    data = [headings, *[[str(row[key]) for key in keys] for row in rows]]
+    table = Table(data, repeatRows=1, hAlign="LEFT", colWidths=widths)
     table.setStyle(
         TableStyle(
             [
@@ -255,10 +260,13 @@ def stats_pdf(
         )
     )
     content.append(table)
-    content.append(Spacer(1, 12))
-    content.append(
-        Paragraph("* Occupancy peak is not yet calculated from historical events.", style["Normal"])
-    )
+    if not finance_only:
+        content.append(Spacer(1, 12))
+        content.append(
+            Paragraph(
+                "* Occupancy peak is not yet calculated from historical events.", style["Normal"]
+            )
+        )
     doc.build(content)
     return Response(
         content=buffer.getvalue(),
@@ -271,7 +279,7 @@ def stats_pdf(
 def device_alerts(
     building_id: UUID,
     db: Db,
-    actor: CurrentUser,
+    actor: Admin,
     offline_after_seconds: int = Query(90, ge=15, le=86400),
 ):
     """Current offline/degraded conditions, derived at request time (not push notifications)."""
@@ -341,4 +349,76 @@ def cash_shift_report(
         "entries": entries,
         "exits": exits,
         "cash_revenue_vnd": int(cash),
+    }
+
+
+def _building_today_window(timezone_name: str | None) -> tuple[date, datetime, datetime]:
+    try:
+        zone = ZoneInfo(timezone_name or "Asia/Ho_Chi_Minh")
+    except ZoneInfoNotFoundError:
+        zone = UTC
+    local_day = datetime.now(zone).date()
+    start = datetime.combine(local_day, datetime.min.time(), tzinfo=zone).astimezone(UTC)
+    end = datetime.combine(
+        local_day + timedelta(days=1), datetime.min.time(), tzinfo=zone
+    ).astimezone(UTC)
+    return local_day, start, end
+
+
+@router.get("/revenue-today")
+def revenue_today(
+    db: Db,
+    actor: RevenueReader,
+    building_id: UUID | None = None,
+):
+    """Return real-time settled revenue (all payment methods, status='PAID') for today."""
+    if building_id is not None:
+        allowed(db, actor, building_id)
+        building = db.get(Building, building_id)
+        if building is None:
+            raise AppError(status_code=404, code="NOT_FOUND", message="Building not found.")
+        targets = [building]
+        resolved_building_id: UUID | None = building.id
+    elif actor.role.name == RoleName.SYSTEM_ADMIN.value:
+        targets = list(db.scalars(select(Building).order_by(Building.name)))
+        resolved_building_id = None
+    else:
+        scoped_id = db.info.get("building_id")
+        if scoped_id is None:
+            raise AppError(
+                status_code=403, code="BUILDING_SCOPE", message="Building outside your scope"
+            )
+        allowed(db, actor, scoped_id)
+        building = db.get(Building, scoped_id)
+        if building is None:
+            raise AppError(status_code=404, code="NOT_FOUND", message="Building not found.")
+        targets = [building]
+        resolved_building_id = building.id
+
+    total_revenue = 0
+    paid_count = 0
+    report_day = datetime.now(UTC).date()
+    for index, building in enumerate(targets):
+        local_day, start, end = _building_today_window(building.timezone)
+        if index == 0:
+            report_day = local_day
+        row = db.execute(
+            select(
+                func.coalesce(func.sum(Payment.amount_vnd), 0),
+                func.count(Payment.id),
+            ).where(
+                Payment.building_id == building.id,
+                Payment.status == "PAID",
+                Payment.confirmed_at >= start,
+                Payment.confirmed_at < end,
+            )
+        ).one()
+        total_revenue += int(row[0] or 0)
+        paid_count += int(row[1] or 0)
+
+    return {
+        "building_id": resolved_building_id,
+        "date": report_day.isoformat(),
+        "revenue_vnd": total_revenue,
+        "paid_count": paid_count,
     }

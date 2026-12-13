@@ -7,7 +7,7 @@ from typing import Annotated, Literal
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, File, UploadFile
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
@@ -133,6 +133,8 @@ class SubscriptionCreate(BaseModel):
             or self.valid_until <= self.valid_from
         ):
             raise ValueError("A timezone-aware, increasing validity range is required")
+        self.valid_from = self.valid_from.astimezone(UTC)
+        self.valid_until = self.valid_until.astimezone(UTC)
         return self
 
 
@@ -145,6 +147,12 @@ class SubscriptionResponse(BaseModel):
     valid_from: datetime
     valid_until: datetime
     grace_days: int
+
+    @field_validator("valid_from", "valid_until")
+    @classmethod
+    def as_utc(cls, value: datetime) -> datetime:
+        # SQLite returns naive values for DateTime(timezone=True); subscriptions store UTC.
+        return value.replace(tzinfo=value.tzinfo or UTC).astimezone(UTC)
 
 
 class InviteCreate(BaseModel):
