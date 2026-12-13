@@ -68,7 +68,7 @@ describe('Station fire monitoring', () => {
     expect(form.get('camera_id')).toBe('entry-camera')
     expect(form.get('building_id')).toBe('building')
     expect(form.get('demo_mode')).toBe('true')
-    expect(screen.getByRole('button', { name: 'ĐÃ NHẬN CẢNH BÁO – TẮT' })).toHaveFocus()
+    await waitFor(() => expect(screen.getByRole('button', { name: 'ĐÃ NHẬN CẢNH BÁO – TẮT' })).toHaveFocus())
 
     fireEvent.keyDown(dialog, { key: 'Escape' })
     expect(screen.getByRole('alertdialog')).toBeInTheDocument()

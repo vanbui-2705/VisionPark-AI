@@ -92,6 +92,7 @@ def test_fire_runtime_outage_is_reported_without_persisting_each_frame(
         assert response.status_code == 503
         assert response.json()["code"] == "FIRE_RUNTIME_NOT_READY"
         assert "private model path" not in response.text
-    assert db_session.scalar(
-        select(ErrorEvent.id).where(ErrorEvent.code == "FIRE_RUNTIME_NOT_READY")
-    ) is None
+    assert (
+        db_session.scalar(select(ErrorEvent.id).where(ErrorEvent.code == "FIRE_RUNTIME_NOT_READY"))
+        is None
+    )

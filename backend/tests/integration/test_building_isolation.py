@@ -253,9 +253,7 @@ def test_each_building_can_use_the_same_plate_and_key(
     assert len({row.building_id for row in rows}) == 2
 
 
-def test_system_admin_cannot_create_operational_checkins(
-    client, second_building, admin_token
-):
+def test_system_admin_cannot_create_operational_checkins(client, second_building, admin_token):
     _building, _user, lane, *_ = second_building
     response = client.post(
         "/api/v1/parking/check-in",
