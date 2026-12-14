@@ -197,4 +197,35 @@ describe('Parking server history', () => {
     await waitFor(() => expect(screen.getByText('51A99999')).toBeInTheDocument())
     expect(queries).toContain('1')
   })
+
+  it('displays Vietnamese status/source labels, supports quick date presets and clears filters from EmptyState', async () => {
+    const queries: URLSearchParams[] = []
+    start((url) => {
+      queries.push(url.searchParams)
+      const q = url.searchParams.get('q') ?? ''
+      if (q === 'NOTFOUND') return j({ items: [], total: 0 })
+      return j({
+        items: [
+          { ...txs[0], status: 'PARKED', source: 'AI_ACCEPTED' },
+          { ...txs[1], status: 'COMPLETED', source: 'MANUAL_ENTRY' },
+        ],
+        total: 2,
+      })
+    })
+    expect(await screen.findByText('AI tự duyệt')).toBeInTheDocument()
+    expect(screen.getByText('Nhập thủ công')).toBeInTheDocument()
+    expect(screen.getAllByText('Đang đỗ').length).toBeGreaterThan(0)
+    expect(screen.getAllByText('Hoàn tất').length).toBeGreaterThan(0)
+    expect(screen.getByText('lượt đỗ')).toBeInTheDocument()
+
+    await userEvent.click(screen.getByRole('button', { name: 'Hôm nay' }))
+    await waitFor(() => expect(queries.some(p => Boolean(p.get('from')) && Boolean(p.get('to')))).toBe(true))
+
+    await userEvent.type(screen.getByLabelText('Biển số / Mã vé'), 'NOTFOUND')
+    expect(await screen.findByText('Không tìm thấy kết quả khớp bộ lọc')).toBeInTheDocument()
+
+    const clearButtons = screen.getAllByRole('button', { name: 'Xóa bộ lọc' })
+    await userEvent.click(clearButtons[clearButtons.length - 1])
+    expect(await screen.findByText('29A12345')).toBeInTheDocument()
+  })
 })

@@ -45,7 +45,7 @@ describe('Station fire monitoring', () => {
 
     render(<AuthContext.Provider value={auth}><StationPage /></AuthContext.Provider>)
     await screen.findByRole('option', { name: 'Entry - IN' })
-    fireEvent.change(screen.getByLabelText('Lane'), { target: { value: 'in' } })
+    fireEvent.change(screen.getByLabelText('Làn xe'), { target: { value: 'in' } })
     fireEvent.change(screen.getByLabelText('Chế độ nhận diện'), { target: { value: 'image' } })
     fireEvent.change(screen.getByLabelText('Ảnh đầu vào'), {
       target: { files: [new File(['jpeg'], 'vehicle.jpg', { type: 'image/jpeg' })] },

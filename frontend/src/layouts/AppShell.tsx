@@ -131,6 +131,10 @@ function crumbs(pathname: string): { label: string; to?: string }[] {
     // /detections/:id → Lịch sử / Chi tiết
     return [items[0], { label: translate("Lịch sử nhận diện"), to: '/detections' }, { label: translate("Chi tiết") }]
   }
+  if (pathname.startsWith('/parking/') && segs.length === 2) {
+    // /parking/:id → Lịch sử đỗ xe / Chi tiết
+    return [items[0], { label: translate("Lịch sử đỗ xe"), to: '/parking' }, { label: translate("Chi tiết") }]
+  }
   return items
 }
 
@@ -191,9 +195,8 @@ function Sidebar({
         {group('DEVELOPER', visible.filter((x) => x.to === '/docs'))}
       </nav>
       <div className="sidebar-footer">
-        {!isCollapsed && <NavLink to="/profile">{translate("Hồ sơ cá nhân")}</NavLink>}
         {!isCollapsed && import.meta.env.DEV && can(user, 'ui-kit.read') && (
-          <NavLink to="/dev/ui-kit" onClick={onCloseMobile} style={{ fontSize: 12, color: '#9ca3af' }}>
+          <NavLink to="/dev/ui-kit" onClick={onCloseMobile} className={({ isActive }) => `sidebar-footer-link${isActive ? ' active' : ''}`}>
             UI Kit
           </NavLink>
         )}

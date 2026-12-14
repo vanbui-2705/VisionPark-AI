@@ -450,15 +450,15 @@ describe("Route guards", () => {
         });
 
         expect(
-            await screen.findByRole("button", { name: "Media" }),
+            await screen.findByRole("button", { name: "Hình ảnh" }),
         ).toBeInTheDocument();
         expect(screen.getByTestId("current-path")).toHaveTextContent(/^\/detections\/123$/);
         expect(screen.getByRole("link", { name: "VisionPark" })).toHaveAttribute("href", "/");
         expect(screen.queryByRole("link", { name: "UI Kit" })).not.toBeInTheDocument();
-        expect(screen.queryByRole("button", { name: "Raw Data" })).not.toBeInTheDocument();
+        expect(screen.queryByRole("button", { name: "Dữ liệu thô" })).not.toBeInTheDocument();
 
         expect(
-            screen.queryByRole("button", { name: "Audit" }),
+            screen.queryByRole("button", { name: "Nhật ký" }),
         ).not.toBeInTheDocument();
 
         expect(calls.some((url) => url.includes("/audit-logs"))).toBe(false);

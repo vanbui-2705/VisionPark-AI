@@ -17,7 +17,7 @@ from .errors import (
     ALPRNotReadyError,
     ALPROCRTimeoutError,
 )
-from .utils import normalize_plate
+from .utils import DIGIT_TO_LETTER, LETTER_TO_DIGIT, normalize_plate
 
 
 @dataclass(frozen=True)
@@ -34,6 +34,50 @@ class OCRCandidate:
     raw_text: str
     confidence: float
     source: str
+
+
+def _has_malformed_serial_dot(raw_text: str | None) -> bool:
+    """Return True when a decimal dot in the serial indicates a dropped/extra digit."""
+    if not raw_text or "." not in raw_text:
+        return False
+    segment = re.split(r"[\s\-:]+", raw_text.strip().upper())[-1]
+    if "." not in segment:
+        return False
+    if re.fullmatch(
+        r"(?:[A-Z0-9]{3}\.[A-Z0-9]{2}"
+        r"|\d{2}[A-Z][A-Z0-9]?[A-Z0-9]{3}\.[A-Z0-9]{2}"
+        r"|\d{2}[A-Z][A-Z0-9]?\.[A-Z0-9]{4,5})",
+        segment,
+    ):
+        return False
+    return True
+
+
+def _is_valid_two_row_pair(top_text: str, bottom_text: str) -> bool:
+    """Verify two-row plate header (3-4 chars) and serial (4-5 digits) structure."""
+    top_clean = re.sub(r"[^A-Z0-9]", "", top_text.upper())
+    if len(top_clean) not in (3, 4):
+        return False
+    top_chars = list(top_clean)
+    for idx in (0, 1):
+        if not top_chars[idx].isdigit() and top_chars[idx] in LETTER_TO_DIGIT:
+            top_chars[idx] = LETTER_TO_DIGIT[top_chars[idx]]
+    if (
+        top_chars[2].isdigit()
+        and top_chars[2] not in {"0", "1"}
+        and top_chars[2] in DIGIT_TO_LETTER
+    ):
+        top_chars[2] = DIGIT_TO_LETTER[top_chars[2]]
+    if not re.fullmatch(r"\d{2}[A-Z][A-Z0-9]?", "".join(top_chars)):
+        return False
+
+    bottom_clean = re.sub(r"[^A-Z0-9]", "", bottom_text.upper())
+    if len(bottom_clean) not in (4, 5):
+        return False
+    bottom_digits = "".join(
+        LETTER_TO_DIGIT.get(ch, ch) if not ch.isdigit() else ch for ch in bottom_clean
+    )
+    return bottom_digits.isdigit()
 
 
 def select_plate_candidate(candidates: list[OCRCandidate]) -> OCRReadResult:
@@ -56,8 +100,11 @@ def select_plate_candidate(candidates: list[OCRCandidate]) -> OCRReadResult:
         confidences = list(best_by_family.values())
         average_confidence = sum(confidences) / len(confidences)
         consensus_bonus = 0.08 * (len(confidences) - 1)
+        malformed_dot_penalty = (
+            -0.25 if all(_has_malformed_serial_dot(c.raw_text) for c in agreeing) else 0.0
+        )
         return (
-            average_confidence + consensus_bonus,
+            average_confidence + consensus_bonus + malformed_dot_penalty,
             len(confidences),
             max(confidences),
         )
@@ -66,7 +113,13 @@ def select_plate_candidate(candidates: list[OCRCandidate]) -> OCRReadResult:
         grouped.items(),
         key=lambda item: support_score(item[1]),
     )
-    best = max(agreeing, key=lambda candidate: candidate.confidence)
+    best = max(
+        agreeing,
+        key=lambda candidate: (
+            not _has_malformed_serial_dot(candidate.raw_text),
+            candidate.confidence,
+        ),
+    )
     return OCRReadResult(
         best.raw_text,
         normalized,
@@ -234,6 +287,11 @@ class PaddleOCRTextRecognition:
         enhanced = cv2.createCLAHE(clipLimit=2.0, tileGridSize=(8, 8)).apply(gray)
         return cv2.cvtColor(enhanced, cv2.COLOR_GRAY2BGR)
 
+    @staticmethod
+    def _sharpen(crop: np.ndarray) -> np.ndarray:
+        blurred = cv2.GaussianBlur(crop, (0, 0), 1.0)
+        return cv2.addWeighted(crop, 1.5, blurred, -0.5, 0)
+
     def recognize(self, crop: np.ndarray) -> OCRReadResult:
         if crop is None or getattr(crop, "size", 0) == 0:
             return OCRReadResult(None, None, 0.0)
@@ -253,23 +311,33 @@ class PaddleOCRTextRecognition:
                 >= 2
             )
 
-        def append_split(source: str, variant: np.ndarray) -> None:
-            top = variant[0 : max(1, int(h * 0.59)), :]
-            bottom = variant[min(h - 1, int(h * 0.45)) : h, :]
-            top_predictions, bottom_predictions = self._append_variant_batch(
-                candidates,
-                [(f"{source}:top", top), (f"{source}:bottom", bottom)],
-            )
-            if top_predictions and bottom_predictions:
-                top_text, top_confidence = max(top_predictions, key=lambda item: item[1])
-                bottom_text, bottom_confidence = max(bottom_predictions, key=lambda item: item[1])
-                candidates.append(
-                    OCRCandidate(
-                        f"{top_text.strip()} {bottom_text.strip()}",
-                        (float(top_confidence) + float(bottom_confidence)) / 2.0,
-                        f"{source}:combined",
+        def is_clean(result: OCRReadResult) -> bool:
+            return bool(result.normalized_text) and not _has_malformed_serial_dot(result.raw_text)
+
+        def append_splits(specs: list[tuple[str, np.ndarray, float, float]]) -> None:
+            variants: list[tuple[str, np.ndarray]] = []
+            for source, variant, top_end, bottom_start in specs:
+                top = variant[0 : max(1, int(h * top_end)), :]
+                bottom = variant[min(h - 1, int(h * bottom_start)) : h, :]
+                variants.append((f"{source}:top", top))
+                variants.append((f"{source}:bottom", bottom))
+            predictions = self._append_variant_batch(candidates, variants)
+            for idx, (source, _, _, _) in enumerate(specs):
+                top_predictions = predictions[idx * 2]
+                bottom_predictions = predictions[idx * 2 + 1]
+                if top_predictions and bottom_predictions:
+                    top_text, top_confidence = max(top_predictions, key=lambda item: item[1])
+                    bottom_text, bottom_confidence = max(
+                        bottom_predictions, key=lambda item: item[1]
                     )
-                )
+                    if _is_valid_two_row_pair(top_text, bottom_text):
+                        candidates.append(
+                            OCRCandidate(
+                                f"{top_text.strip()} {bottom_text.strip()}",
+                                (float(top_confidence) + float(bottom_confidence)) / 2.0,
+                                f"{source}:combined",
+                            )
+                        )
 
         ratio = w / h if h > 0 else 0.0
         if h >= 20 and ratio < 0.9:
@@ -277,23 +345,32 @@ class PaddleOCRTextRecognition:
             # the current camera domain. Contrast enhancement is both more
             # accurate and avoids spending two OCR calls on unusable raw rows.
             enhanced = self._clahe(crop)
-            append_split("clahe", enhanced)
+            append_splits([("clahe", enhanced, 0.59, 0.45)])
             selected = select_plate_candidate(candidates)
-            if selected.normalized_text:
+            if is_clean(selected):
                 return selected
-            append_split("original", crop)
+            append_splits([("original", crop, 0.59, 0.45), ("clahe", enhanced, 0.52, 0.48)])
         elif h >= 20 and ratio <= 1.5:
-            # True square plates: reading the full box wastes work and is less
-            # accurate than recognizing the two overlapping rows directly.
-            append_split("original", crop)
-            selected = select_plate_candidate(candidates)
-            if selected.confidence >= 0.85 or repeated(selected):
-                return selected
+            # Standard square two-row plates (motorbikes and legacy square car plates):
+            # batch clean 0.52/0.48 splits on original + CLAHE together so one misread
+            # row cannot short-circuit before contrast enhancement votes.
             enhanced = self._clahe(crop)
-            append_split("clahe", enhanced)
+            append_splits([("original", crop, 0.52, 0.48), ("clahe", enhanced, 0.52, 0.48)])
+            selected = select_plate_candidate(candidates)
+            if is_clean(selected) and repeated(selected):
+                return selected
+            # Fallback to sharpened tiebreaker + wider overlapping splits for tilted plates.
+            sharpened = self._sharpen(crop)
+            append_splits(
+                [
+                    ("sharp", sharpened, 0.52, 0.48),
+                    ("original", crop, 0.59, 0.45),
+                    ("clahe", enhanced, 0.59, 0.45),
+                ]
+            )
         elif h >= 20 and ratio <= 2.2:
-            # A short, wide box is normally a distant one-row plate with extra
-            # vertical padding. Two nearby trims provide a cheap stability vote.
+            # Short, wide boxes can be either distant one-row plates with vertical
+            # padding OR modern Vietnamese two-row car plates (330x165mm, ratio ~1.6-2.0).
             self._append_variant_batch(
                 candidates,
                 [
@@ -302,10 +379,23 @@ class PaddleOCRTextRecognition:
                 ],
             )
             selected = select_plate_candidate(candidates)
-            if selected.confidence >= 0.85 or repeated(selected):
+            if is_clean(selected) and (selected.confidence >= 0.85 or repeated(selected)):
                 return selected
             enhanced = self._clahe(crop)
-            self._append_candidates(candidates, enhanced[:tight_height, :], "clahe:tight")
+            if selected.normalized_text:
+                self._append_candidates(candidates, enhanced[:tight_height, :], "clahe:tight")
+            else:
+                append_splits([("original", crop, 0.52, 0.48), ("clahe", enhanced, 0.52, 0.48)])
+                selected = select_plate_candidate(candidates)
+                if not (is_clean(selected) and repeated(selected)):
+                    sharpened = self._sharpen(crop)
+                    append_splits(
+                        [
+                            ("sharp", sharpened, 0.52, 0.48),
+                            ("original", crop, 0.59, 0.45),
+                            ("clahe", enhanced, 0.59, 0.45),
+                        ]
+                    )
         else:
             # Standard one-row plate: compare the full detector box with a
             # tighter crop, then pay for CLAHE only when they disagree.
@@ -314,7 +404,7 @@ class PaddleOCRTextRecognition:
                 [("original", crop), ("original:tight", crop[:tight_height, :])],
             )
             selected = select_plate_candidate(candidates)
-            if repeated(selected):
+            if is_clean(selected) and repeated(selected):
                 return selected
             enhanced = self._clahe(crop)
             self._append_candidates(candidates, enhanced[:tight_height, :], "clahe:tight")

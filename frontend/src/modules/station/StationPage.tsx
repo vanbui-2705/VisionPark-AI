@@ -43,8 +43,9 @@ export default function StationPage() {
   const exitPickerRef = useRef<HTMLInputElement>(null);
   const [useTicketCode, setUseTicketCode] = useState(false);
   const [lostTicket, setLostTicket] = useState(false);
-  const [customerClasses, setCustomerClasses] = useState<{ id: string; name: string }[]>([]);
+  const [customerClasses, setCustomerClasses] = useState<{ id: string; code?: string; name: string }[]>([]);
   const [classesLoaded, setClassesLoaded] = useState(false);
+  const [activePricingRules, setActivePricingRules] = useState<{ vehicle_type: string; ticket_kind: PriceContext['ticket_kind']; customer_class: string }[]>([]);
   const [classId, setClassId] = useState('');
   const [vehicleType, setVehicleType] = useState('CAR');
   const [ticketKind, setTicketKind] = useState<PriceContext['ticket_kind']>('HOURLY');
@@ -58,6 +59,61 @@ export default function StationPage() {
   const selectedLane = lanes.find(lane => lane.id === selectedLaneId);
   const scopedLane = selectedLane?.building_id ? selectedLane : undefined;
   const isOut = selectedLane?.direction === 'OUT';
+  const selectedClassCode = customerClasses.find(item => item.id === classId)?.code;
+  const hasMatchingPriceRule =
+    activePricingRules.length === 0 ||
+    !selectedClassCode ||
+    activePricingRules.some(
+      rule =>
+        rule.vehicle_type === vehicleType &&
+        rule.ticket_kind === ticketKind &&
+        rule.customer_class === selectedClassCode,
+    );
+  const vehicleTicketKinds = new Set(
+    activePricingRules.filter(rule => rule.vehicle_type === vehicleType).map(rule => rule.ticket_kind),
+  );
+  const syncPricingSelection = useCallback(
+    (
+      nextVehicle: string,
+      nextKind: PriceContext['ticket_kind'],
+      nextClassId: string,
+      rules = activePricingRules,
+      classes = customerClasses,
+    ) => {
+      if (!rules.length || !classes.length) {
+        setVehicleType(nextVehicle);
+        setTicketKind(nextKind);
+        setClassId(nextClassId);
+        return;
+      }
+      const classByCode = new Map(classes.filter(c => c.code).map(c => [c.code!, c.id]));
+      const currentCode = classes.find(c => c.id === nextClassId)?.code;
+      const exactMatch =
+        currentCode &&
+        rules.some(
+          r => r.vehicle_type === nextVehicle && r.ticket_kind === nextKind && r.customer_class === currentCode,
+        );
+      if (exactMatch) {
+        setVehicleType(nextVehicle);
+        setTicketKind(nextKind);
+        setClassId(nextClassId);
+        return;
+      }
+      const sameKindRule = rules.find(
+        r => r.vehicle_type === nextVehicle && r.ticket_kind === nextKind && classByCode.has(r.customer_class),
+      );
+      if (sameKindRule) {
+        setVehicleType(nextVehicle);
+        setTicketKind(nextKind);
+        setClassId(classByCode.get(sameKindRule.customer_class)!);
+        return;
+      }
+      setVehicleType(nextVehicle);
+      setTicketKind(nextKind);
+      setClassId(nextClassId);
+    },
+    [activePricingRules, customerClasses],
+  );
   const priceContext: PriceContext | undefined = scopedLane && classId ? { vehicle_type: vehicleType, ticket_kind: ticketKind, customer_class_id: classId, ...(zoneId ? { zone_id: zoneId } : {}) } : undefined;
   const missingPriceContext = (): ApiError => classesLoaded && customerClasses.length === 0
     ? { status: 409, code: 'CUSTOMER_CLASS_NOT_CONFIGURED', message: 'Tòa nhà chưa có hạng khách. Quản trị viên cần cấu hình hạng khách và biểu phí trước khi check-in.' }
@@ -98,8 +154,39 @@ export default function StationPage() {
     if (!buildingId || isOut) return;
     const controller = new AbortController();
     setClassesLoaded(false);
-    apiClient.get<{ id: string; name: string }[]>('/api/v1/pricing/customer-classes', { params: { building_id: buildingId }, signal: controller.signal })
-      .then(items => { if (!controller.signal.aborted) { setCustomerClasses(items); setClassId(items[0]?.id ?? ''); setClassesLoaded(true); } })
+    Promise.all([
+      apiClient.get<{ id: string; code?: string; name: string }[]>('/api/v1/pricing/customer-classes', { params: { building_id: buildingId }, signal: controller.signal }),
+      apiClient
+        .get<{ active_from: string; rules: { vehicle_type: string; ticket_kind: PriceContext['ticket_kind']; customer_class: string }[] }[]>(
+          '/api/v1/pricing/versions',
+          { params: { building_id: buildingId }, signal: controller.signal },
+        )
+        .catch(() => []),
+    ])
+      .then(([items, versions]) => {
+        if (controller.signal.aborted) return;
+        setCustomerClasses(items);
+        const now = Date.now();
+        const effective =
+          versions.find(v => !Number.isNaN(Date.parse(v.active_from)) && Date.parse(v.active_from) <= now) ??
+          versions[0];
+        const rules = effective?.rules ?? [];
+        setActivePricingRules(rules);
+        if (items.length) {
+          const matchingClass = rules.length
+            ? items.find(
+                c =>
+                  c.code &&
+                  rules.some(r => r.ticket_kind === 'HOURLY' && r.customer_class === c.code),
+              ) ??
+              items.find(c => c.code && rules.some(r => r.customer_class === c.code))
+            : undefined;
+          setClassId((matchingClass ?? items[0]).id);
+        } else {
+          setClassId('');
+        }
+        setClassesLoaded(true);
+      })
       .catch(e => { if (!controller.signal.aborted) setActionError(e as ApiError); });
     return () => controller.abort();
   }, [scopedLane?.building_id, isOut]);
@@ -187,15 +274,15 @@ export default function StationPage() {
     const detection = await detect(image, selectedLaneId, { inputKind: inputMode === 'image' ? 'IMAGE_UPLOAD' : 'VIDEO_FRAME', videoTimeMs });
     const detectedType = detection?.vehicle_type?.toUpperCase()
     if (detectedType === 'CAR' || detectedType === 'MOTORBIKE' || detectedType === 'BICYCLE') {
-      setVehicleType(detectedType)
+      syncPricingSelection(detectedType, ticketKind, classId)
     }
-  }, [detect, monitorFire, selectedLaneId, transactionId, inputMode]);
+  }, [detect, monitorFire, selectedLaneId, transactionId, inputMode, syncPricingSelection, ticketKind, classId]);
   const changeLane = (laneId: string) => {
     if (confirming.current) return;
     resetFireMonitoring();
     const nextLane = lanes.find(lane => lane.id === laneId);
     if (nextLane?.building_id !== scopedLane?.building_id || nextLane?.direction === 'OUT') {
-      setCustomerClasses([]); setClassId(''); setClassesLoaded(false);
+      setCustomerClasses([]); setActivePricingRules([]); setClassId(''); setClassesLoaded(false);
     }
     setSelectedLaneId(laneId);
     setExitSession(null);
@@ -317,6 +404,28 @@ export default function StationPage() {
     success: isOut ? 'Checkout hoàn tất. Barrier mô phỏng đã mở.' : translate("Check-in thành công."),
     error: translate("Xử lý thất bại.")
   };
+  const laneBadgeState: Record<typeof state, string> = {
+    idle: 'SẴN SÀNG',
+    detecting: 'ĐANG GỬI FRAME',
+    reading: 'ĐANG ĐỌC BIỂN',
+    stable: 'ỔN ĐỊNH',
+    needs_confirmation: 'CHỜ XÁC NHẬN',
+    confirming: 'ĐANG XÁC NHẬN',
+    preview_ready: 'CHỜ CHECKOUT',
+    success: 'HOÀN TẤT',
+    error: 'LỖI',
+  };
+  const resultStatusLabel: Record<typeof state, string> = {
+    idle: 'Sẵn sàng',
+    detecting: 'Đang gửi frame',
+    reading: 'Đang đọc biển',
+    stable: 'Ổn định',
+    needs_confirmation: 'Chờ xác nhận',
+    confirming: 'Đang xác nhận',
+    preview_ready: 'Chờ checkout',
+    success: 'Hoàn tất',
+    error: 'Lỗi',
+  };
   const error = actionError ?? detectionError;
   const locked = state === 'confirming' || exitBusy;
   const nextVehicle = () => {
@@ -402,18 +511,24 @@ export default function StationPage() {
     {fireUnavailable && <p role="status" className="alert alert-warning station-action-alert">
       {translate("Giám sát cháy tạm thời gián đoạn. Hệ thống sẽ thử lại khi có khung hình tiếp theo.")}
     </p>}
-    <header className={`scan-hero${exitSession ? ' scan-hero--checkout' : ''}`}>
+    <header className={`scan-hero scan-hero--cockpit${exitSession ? ' scan-hero--checkout' : ''}`}>
       <div className="scan-hero-copy">
-        <span className="scan-kicker">TRẠM KIỂM SOÁT CỔNG</span>
-        <h2>{exitSession ? 'Checkout xe ra' : translate("Trạm quét biển số")}</h2>
-        <p>{statusLabel[state]}</p>
+        <div className="scan-hero-title-row">
+          <h2>{exitSession ? 'Checkout xe ra' : translate("Trạm quét biển số")}</h2>
+          <span className={`scan-live-status scan-live-status--${state}`}>
+            <span className="scan-live-dot" aria-hidden="true" />
+            <span>{statusLabel[state]}</span>
+          </span>
+        </div>
       </div>
       <div className="scan-hero-actions">
-        <span className="scan-state">{isOut ? 'LÀN RA OUT' : 'LÀN VÀO IN'} · {state.toUpperCase()}</span>
+        <span className={`scan-state scan-state--lane${isOut ? ' is-out' : ' is-in'}`}>
+          {isOut ? 'LÀN RA' : 'LÀN VÀO'} · {laneBadgeState[state]}
+        </span>
       </div>
     </header>
 
-    {!exitSession && <><div className="scan-toolbar">
+    {!exitSession && <div className={`scan-toolbar${!isOut && scopedLane ? ' has-pricing' : ''}`}>
       <label className="field scan-control-group">
         <span>{translate("Chế độ nhận diện")}</span>
         <span className="scan-select-wrap">
@@ -425,33 +540,69 @@ export default function StationPage() {
       </label>
       <LaneSelector lanes={lanes} selectedLaneId={selectedLaneId} onChange={changeLane} disabled={state === "detecting" || state === "reading" || locked} />
       {inputMode === 'video' ? (
-        <VideoSelector onVideoSelected={onVideo} disabled={locked} />
+        <VideoSelector onVideoSelected={onVideo} fileName={videoName} disabled={locked} />
       ) : (
-        <label className="field scan-control-group">
-          <span>{translate("Ảnh đầu vào")}</span>
-          <input aria-label={translate("Ảnh đầu vào")} type="file" accept="image/jpeg,image/png" disabled={locked} onChange={event => chooseImage(event.target.files?.[0] ?? null)} />
-        </label>
-      )}
-      {videoName && <div className="scan-file-name">Video: <strong>{videoName}</strong></div>}
-    </div>
-
-    <p className="muted">Phím tắt: F2 chụp / nhận diện · F4 xác nhận biển số · F8 thu tiền và mở cổng · F10 mở cổng xe miễn phí / đã trả · F9 xe tiếp theo.</p></>}
-    {isOut && !mayCheckOut && <p role="alert" className="alert alert-danger">Bạn không có quyền thu tiền và cho xe ra tại trạm.</p>}
-    {!isOut && scopedLane && <div className="card card-polished">
-      <div className="scan-card-head" style={{ marginBottom: 12 }}>
-        <div>
-          <span className="card-kicker">BIỂU PHÍ ÁP DỤNG</span>
-          <h3>Thông tin tính phí</h3>
+        <div className="field scan-control-group scan-file-field">
+          <span className="scan-field-label">{translate("Ảnh đầu vào")}</span>
+          <label className={`scan-file-picker${locked ? ' is-disabled' : ''}`} htmlFor="station-image-file">
+            <input id="station-image-file" className="scan-file-input-hidden" aria-label={translate("Ảnh đầu vào")} type="file" accept="image/jpeg,image/png" disabled={locked} onChange={event => chooseImage(event.target.files?.[0] ?? null)} />
+            <span className="scan-file-btn">{translate("Chọn ảnh")}</span>
+            <span className={`scan-file-label${imageFile ? '' : ' is-placeholder'}`} title={imageFile?.name}>
+              {imageFile ? imageFile.name : translate("Chưa chọn ảnh JPEG/PNG")}
+            </span>
+          </label>
         </div>
-      </div>
-      <div className="form-grid">
-        <label className="field"><span>Loại xe</span><select value={vehicleType} onChange={e => setVehicleType(e.target.value)}><option value="CAR">Ô tô</option><option value="MOTORBIKE">Xe máy</option><option value="BICYCLE">Xe đạp</option></select></label>
-        <label className="field"><span>Loại vé</span><select value={ticketKind} onChange={e => setTicketKind(e.target.value as PriceContext['ticket_kind'])}><option value="HOURLY">Theo giờ</option><option value="DAILY">Ngày</option><option value="MONTHLY">Tháng</option><option value="NIGHT">Đêm</option></select></label>
-        <label className="field"><span>Hạng khách</span><select value={classId} onChange={e => setClassId(e.target.value)}><option value="">Chọn hạng khách</option>{customerClasses.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}</select></label>
-        {(ticketKind === 'DAILY' || ticketKind === 'MONTHLY') && <label className="field"><span>Mã khu vực (nếu có nhiều gói)</span><input value={zoneId} onChange={e => setZoneId(e.target.value)} /></label>}
-      </div>
-      {classesLoaded && customerClasses.length === 0 && <p role="alert" className="alert alert-danger">Tòa nhà chưa có hạng khách. Quản trị viên cần cấu hình hạng khách và biểu phí trước khi check-in.</p>}
+      )}
+      {!isOut && scopedLane && <>
+        <label className="field scan-control-group scan-pricing-control">
+          <span>Loại xe</span>
+          <span className="scan-select-wrap">
+            <select className="scan-select" value={vehicleType} onChange={e => syncPricingSelection(e.target.value, ticketKind, classId)}>
+              <option value="CAR">Ô tô</option>
+              <option value="MOTORBIKE">Xe máy</option>
+              <option value="BICYCLE">Xe đạp</option>
+            </select>
+          </span>
+        </label>
+        <label className="field scan-control-group scan-pricing-control">
+          <span>Loại vé</span>
+          <span className="scan-select-wrap">
+            <select className="scan-select" value={ticketKind} onChange={e => syncPricingSelection(vehicleType, e.target.value as PriceContext['ticket_kind'], classId)}>
+              <option value="HOURLY">{activePricingRules.length && !vehicleTicketKinds.has('HOURLY') ? 'Theo giờ (chưa có giá)' : 'Theo giờ'}</option>
+              <option value="DAILY">{activePricingRules.length && !vehicleTicketKinds.has('DAILY') ? 'Ngày (chưa có giá)' : 'Ngày'}</option>
+              <option value="MONTHLY">{activePricingRules.length && !vehicleTicketKinds.has('MONTHLY') ? 'Tháng (chưa có giá)' : 'Tháng'}</option>
+              <option value="NIGHT">{activePricingRules.length && !vehicleTicketKinds.has('NIGHT') ? 'Đêm (chưa có giá)' : 'Đêm'}</option>
+            </select>
+          </span>
+        </label>
+        <label className="field scan-control-group scan-pricing-control">
+          <span>Hạng khách</span>
+          <span className="scan-select-wrap">
+            <select className="scan-select" value={classId} onChange={e => setClassId(e.target.value)}>
+              <option value="">Chọn hạng khách</option>
+              {customerClasses.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}
+            </select>
+          </span>
+        </label>
+        {(ticketKind === 'DAILY' || ticketKind === 'MONTHLY') && (
+          <label className="field scan-control-group scan-toolbar-zone">
+            <span>Mã khu vực (nếu có nhiều gói)</span>
+            <input className="scan-toolbar-input" value={zoneId} onChange={e => setZoneId(e.target.value)} />
+          </label>
+        )}
+      </>}
     </div>}
+    {!exitSession && !isOut && scopedLane && classesLoaded && customerClasses.length === 0 && (
+      <p role="alert" className="alert alert-danger station-action-alert">
+        Tòa nhà chưa có hạng khách. Quản trị viên cần cấu hình hạng khách và biểu phí trước khi check-in.
+      </p>
+    )}
+    {!exitSession && !isOut && scopedLane && !hasMatchingPriceRule && (
+      <p role="status" className="alert alert-warning station-action-alert">
+        Chưa cấu hình bảng giá cho tổ hợp loại xe, loại vé và hạng khách đang chọn. Vui lòng chọn tổ hợp khác (hoặc cấu hình thêm bảng giá trong Cài đặt) trước khi xác nhận.
+      </p>
+    )}
+    {isOut && !mayCheckOut && <p role="alert" className="alert alert-danger">Bạn không có quyền thu tiền và cho xe ra tại trạm.</p>}
 
     {exitSession ? <div className="grid-2 scan-grid station-checkout-grid">
       <ExitSummary
@@ -470,54 +621,62 @@ export default function StationPage() {
       <ImageComparison entryImage={exitSession.check_in_image_url} exitImage={exitSession.exit_image_url} plate={exitSession.license_plate ?? exitSession.ticket_code ?? 'Không có biển số'} />
     </div> : <div className="grid-2 scan-grid">
       <div className="card scan-video">
-        <div className="scan-card-head">
-          <div>
-            <span className="card-kicker">LUỒNG HÌNH ẢNH</span>
-            <h3>{translate("Ảnh / Video")}</h3>
-          </div>
-          <span className="scan-state">{inputMode === 'video' ? 'VIDEO MP4' : 'IMAGE JPEG/PNG'}</span>
+        <div className="scan-card-head scan-card-head--compact">
+          <h3>{translate("Luồng hình ảnh")}</h3>
+          {inputMode === 'video' ? (
+            <span className="scan-state">VIDEO MP4</span>
+          ) : (
+            <button type="button" className="btn btn-primary btn-small scan-detect-btn" data-station-shortcut="capture" aria-keyshortcuts="F2" disabled={!imageFile || !selectedLaneId || state === 'detecting' || state === 'reading' || locked || Boolean(transactionId)} onClick={() => { if (imageFile) void onFrame(imageFile).catch(() => undefined); }}>{translate("Nhận diện ảnh")}</button>
+          )}
         </div>
         {inputMode === 'video' ? (
           <VideoPlayer key={`${selectedLaneId}:${videoUrl || "empty"}`} videoUrl={videoUrl} bbox={result?.bbox ?? null} onFrameCaptured={onFrame} onMonitoringFrame={monitorFire} suspended={editingPlate || state === 'confirming' || Boolean(transactionId)} monitoringSuspended={Boolean(fireAlert)} />
         ) : (
-          <div className="stack" style={{ gap: 14 }}>
+          <div className="stack scan-image-stage">
             {imageUrl ? (
-              <DetectionImage key={imageUrl} src={imageUrl} bbox={result?.bbox ? { x: result.bbox[0], y: result.bbox[1], w: result.bbox[2] - result.bbox[0], h: result.bbox[3] - result.bbox[1] } : null} />
+              <div className="scan-image-preview-frame">
+                <DetectionImage key={imageUrl} src={imageUrl} bbox={result?.bbox ? { x: result.bbox[0], y: result.bbox[1], w: result.bbox[2] - result.bbox[0], h: result.bbox[3] - result.bbox[1] } : null} />
+              </div>
             ) : (
               <div className="video-placeholder" style={{ position: "relative", display: "grid", placeItems: "center" }}>
-                <div className="bbox"><span>IMAGE READY</span></div>
+                <div className="bbox"><span>{translate("SẴN SÀNG")}</span></div>
                 <span className="video-placeholder-caption">{translate("Chọn ảnh JPEG/PNG để bắt đầu.")}</span>
               </div>
             )}
-            <div className="scan-controls">
-              <button type="button" className="btn btn-primary" data-station-shortcut="capture" aria-keyshortcuts="F2" disabled={!imageFile || !selectedLaneId || state === 'detecting' || state === 'reading' || locked || Boolean(transactionId)} onClick={() => { if (imageFile) void onFrame(imageFile).catch(() => undefined); }}>{translate("Nhận diện ảnh")}</button>
-            </div>
           </div>
         )}
       </div>
 
       <aside className="card scan-result">
-        <div className="scan-card-head">
-          <div>
-            <span className="card-kicker">RECOGNITION OUTPUT</span>
-            <h3>ALPR Result</h3>
-            <p>{statusLabel[state]}</p>
-          </div>
-          <span className="scan-state">Status: {state.toUpperCase()}</span>
+        <div className="scan-card-head scan-card-head--compact">
+          <h3>{translate("Kết quả nhận diện")}</h3>
+          <span className={`scan-state scan-state--${state}`}>{translate("Trạng thái:")} {resultStatusLabel[state]}</span>
         </div>
-        {transactionId && <p role="status" className="alert alert-success">Transaction: <strong>{transactionId}</strong></p>}
-        <ResultPanel result={result} />
-        <ConfirmationPanel key={result?.candidate_id ?? result?.detection_id ?? "none"} onEditingChange={setEditingPlate} disabled={state === 'detecting' || state === 'reading' || locked || Boolean(transactionId) || (isOut && !mayCheckOut)} result={result} onConfirmCorrect={id => confirm(id)} onConfirmCorrection={(id, plate) => confirm(id, plate)} />
-        <form className="stack" style={{ marginTop: 18, paddingTop: 16, borderTop: "1px solid #ead9bb", gap: 10 }} onSubmit={event => { event.preventDefault(); void confirmManual(); }}>
-          <span className="card-kicker">MANUAL OVERRIDE</span>
-          <h3 style={{ margin: 0, fontSize: 18, fontWeight: 400 }}>{isOut ? 'Tra phiên xe ra' : translate("Check-in thủ công")}</h3>
-          {scopedLane && <label className="checkbox-row"><input type="checkbox" checked={useTicketCode} onChange={e => {
-            setUseTicketCode(e.target.checked);
-            if (e.target.checked) setVehicleType('BICYCLE');
-            setManualPlate('');
-            setManualImageFile(null);
-            manualKey.current = crypto.randomUUID();
-          }} /><span>Dùng mã vé thay biển số (xe đạp)</span></label>}
+        {transactionId && <p role="status" className="alert alert-success scan-tx-alert">Mã giao dịch: <strong>{transactionId}</strong></p>}
+        <ResultPanel
+          result={result}
+          actions={
+            <ConfirmationPanel
+              key={result?.candidate_id ?? result?.detection_id ?? "none"}
+              onEditingChange={setEditingPlate}
+              disabled={state === 'detecting' || state === 'reading' || locked || Boolean(transactionId) || (isOut && !mayCheckOut)}
+              result={result}
+              onConfirmCorrect={id => confirm(id)}
+              onConfirmCorrection={(id, plate) => confirm(id, plate)}
+            />
+          }
+        />
+        <form className="stack scan-manual-form" onSubmit={event => { event.preventDefault(); void confirmManual(); }}>
+          <div className="scan-manual-head">
+            <h4>{isOut ? 'Tra phiên xe ra' : translate("Check-in thủ công")}</h4>
+            {scopedLane && <label className="checkbox-row scan-manual-ticket-toggle"><input type="checkbox" checked={useTicketCode} onChange={e => {
+              setUseTicketCode(e.target.checked);
+              if (e.target.checked) setVehicleType('BICYCLE');
+              setManualPlate('');
+              setManualImageFile(null);
+              manualKey.current = crypto.randomUUID();
+            }} /><span>Dùng mã vé thay biển số (xe đạp)</span></label>}
+          </div>
           {useTicketCode && <label className="field">
             <span>{isOut ? 'Ảnh xe đạp lúc ra' : 'Ảnh xe đạp lúc vào'}</span>
             <input type="file" accept="image/jpeg,image/png" disabled={locked || Boolean(transactionId)} onChange={event => {
@@ -532,16 +691,14 @@ export default function StationPage() {
             }} />
             {manualImageFile && <span className="muted">Đã chọn: {manualImageFile.name}</span>}
           </label>}
-          {isOut && <div className="form-grid">
+          {isOut && <div className="form-grid scan-out-manual-options">
             <label className="field"><span>Loại xe nhận diện lúc ra</span><select value={vehicleType} onChange={e => setVehicleType(e.target.value)}><option value="CAR">Ô tô</option><option value="MOTORBIKE">Xe máy</option><option value="BICYCLE">Xe đạp</option></select></label>
             <label className="checkbox-row"><input type="checkbox" checked={lostTicket} onChange={e => setLostTicket(e.target.checked)} /><span>Mất vé / thẻ (áp dụng phí mất vé)</span></label>
           </div>}
-          <div className="field">
-            <label htmlFor="manual-plate">{useTicketCode ? 'Mã vé' : translate("Biển số nhập tay")}</label>
-            <input id="manual-plate" ref={manualPlateRef} value={manualPlate} placeholder={useTicketCode ? 'BIKE-001' : '29A12345'} disabled={state === 'confirming' || Boolean(transactionId)} onChange={event => { setManualPlate(event.target.value); manualKey.current = crypto.randomUUID(); }} />
-          </div>
-          <div className="scan-result-actions" style={{ marginTop: 4 }}>
-            <button type="submit" className="btn btn-primary btn-small" disabled={!selectedLaneId || manualPlate.replace(/[^a-z0-9]/gi, '').length < 3 || state === 'detecting' || state === 'reading' || locked || Boolean(transactionId) || (isOut && !mayCheckOut)}>{isOut ? 'Tra xe và tính phí' : translate("Tạo check-in")}</button>
+          <div className="scan-manual-row">
+            <label htmlFor="manual-plate" className="scan-sr-only">{useTicketCode ? 'Mã vé' : translate("Biển số nhập tay")}</label>
+            <input id="manual-plate" className="scan-manual-input" ref={manualPlateRef} value={manualPlate} placeholder={useTicketCode ? 'BIKE-001' : '29A12345'} disabled={state === 'confirming' || Boolean(transactionId)} onChange={event => { setManualPlate(event.target.value); manualKey.current = crypto.randomUUID(); }} />
+            <button type="submit" className="btn btn-primary btn-small scan-manual-submit" disabled={!selectedLaneId || manualPlate.replace(/[^a-z0-9]/gi, '').length < 3 || state === 'detecting' || state === 'reading' || locked || Boolean(transactionId) || (isOut && !mayCheckOut)}>{isOut ? 'Tra xe và tính phí' : translate("Tạo check-in")}</button>
             {transactionId && <button type="button" className="btn btn-small" data-station-shortcut="next" aria-keyshortcuts="F9" onClick={nextVehicle}>{translate("Xe tiếp theo")}</button>}
           </div>
         </form>
@@ -552,6 +709,15 @@ export default function StationPage() {
         }} />
       </aside>
     </div>}
+
+    <div className="scan-shortcuts-bar" aria-label={translate("Phím tắt vận hành")}>
+      <span className="scan-shortcuts-title">{translate("Phím tắt:")}</span>
+      <span className="scan-shortcut-item"><kbd>F2</kbd> {translate("Chụp / nhận diện")}</span>
+      <span className="scan-shortcut-item"><kbd>F4</kbd> {translate("Xác nhận biển số")}</span>
+      <span className="scan-shortcut-item"><kbd>F8</kbd> {translate("Thu tiền & mở cổng")}</span>
+      <span className="scan-shortcut-item"><kbd>F10</kbd> {translate("Mở cổng miễn phí")}</span>
+      <span className="scan-shortcut-item"><kbd>F9</kbd> {translate("Xe tiếp theo")}</span>
+    </div>
 
     <RecentHistory items={history} />
   </section>;
