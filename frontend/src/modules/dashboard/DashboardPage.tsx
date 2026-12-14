@@ -12,6 +12,7 @@ import { can } from '../../lib/permissions.ts'
 import { Alert } from '../../components/ui/Alert.tsx'
 import { Spinner } from '../../components/ui/Spinner.tsx'
 import { Badge } from '../../components/ui/Badge.tsx'
+import { SystemDashboardPage } from './SystemDashboardPage.tsx'
 
 interface DashboardBuilding { id: string; name: string; code: string }
 interface TodayRevenueResponse { building_id: string | null; date: string; revenue_vnd: number; paid_count: number }
@@ -48,6 +49,11 @@ function MetricIcon({ name }: { name: 'lanes' | 'detections' | 'confirm' | 'park
 }
 
 export function DashboardPage() {
+  const { user } = useAuth()
+  return can(user, 'buildings.manage') ? <SystemDashboardPage /> : <BuildingDashboardPage />
+}
+
+function BuildingDashboardPage() {
   const { user } = useAuth()
   const mayReadLanes = can(user, 'lanes.read')
   const mayManageLanes = can(user, 'lanes.manage')

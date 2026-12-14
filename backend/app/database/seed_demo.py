@@ -56,7 +56,7 @@ def seed_demo(session: Session, password: str) -> None:
                     password_hash=hash_password(password),
                     role=role,
                     is_active=True,
-                    must_change_password=role_name == RoleName.BUILDING_ADMIN,
+                    must_change_password=False,
                 )
                 session.add(user)
                 session.flush()
@@ -69,6 +69,9 @@ def seed_demo(session: Session, password: str) -> None:
                 )
                 if memberships != [building_id] or user.role_id != role.id:
                     raise ValueError(f"Existing user {username} does not match the demo fixture")
+                # Demo fixtures must be immediately usable after login. Preserve the
+                # password hash, while healing accounts created by older seed runs.
+                user.must_change_password = False
     session.commit()
 
 

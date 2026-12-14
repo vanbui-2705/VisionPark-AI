@@ -79,6 +79,8 @@ class Settings(BaseSettings):
 
     @model_validator(mode="after")
     def validate_security_settings(self) -> "Settings":
+        if self.upload_max_bytes <= 0:
+            raise ValueError("UPLOAD_MAX_BYTES must be greater than zero")
         if self.access_token_expire_minutes <= 0:
             raise ValueError("ACCESS_TOKEN_EXPIRE_MINUTES must be greater than zero")
         if not 0 < self.alpr_detector_confidence <= 1:
@@ -105,6 +107,15 @@ class Settings(BaseSettings):
             raise ValueError(
                 "An administrator password of at least 8 characters is required when AUTO_SEED=true"
             )
+        if self.environment == "production":
+            if self.debug:
+                raise ValueError("DEBUG must be false in production")
+            if self.auto_seed:
+                raise ValueError("AUTO_SEED must be false in production")
+            if not self.database_url.startswith("postgresql+psycopg://"):
+                raise ValueError("Production requires the PostgreSQL psycopg driver")
+            if "*" in self.cors_origin_list:
+                raise ValueError("CORS_ORIGINS must not contain '*' in production")
         return self
 
 

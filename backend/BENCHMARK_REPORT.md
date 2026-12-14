@@ -1,10 +1,17 @@
 # Báo Cáo Nghiệm Thu & Benchmark Module AI (M2: VisionPark)
+
+> **Lưu ý về số liệu lịch sử:** Báo cáo ngày 21/10/2026 dùng tên chỉ số chưa chính xác.
+> 69,4% và 55,6% là tỷ lệ ảnh có box xe/biển trong thư mục 36 ảnh, không phải recall
+> vì bộ ảnh này không có nhãn box ground truth. `requires_confirmation=100%` là tỷ lệ
+> kết quả cần người kiểm tra, không phải tỷ lệ operator thực sự sửa biển. Dùng
+> `scripts/release_gate.py` với manifest có nhãn để đánh giá chất lượng hiện tại.
+
 *Ngày tạo:* 2026-10-21 19:02:07  
 *Kiến trúc:* Dual ALPR (`plate.onnx` + PaddleOCR) & Fire Runtime (`fire.onnx`)
 
 > **Quyết định: FAIL — chưa đủ điều kiện nghiệm thu chất lượng model.** Báo cáo cũ
 > đánh dấu “ĐẠT” cho một số chỉ số thấp hơn mục tiêu. Bảng dưới đây đã được sửa để
-> phản ánh đúng phép so sánh; kết quả chức năng/operator fallback không thay thế quality gate.
+> phản ánh đúng ý nghĩa chỉ số; kết quả chức năng/operator fallback không thay thế quality gate.
 
 ---
 
@@ -14,9 +21,9 @@
 | :--- | :--- | :--- | :--- |
 | **Model Version** | `ultralytics-onnx-plate-vehicle-v1` | `ultralytics-onnx-plate-vehicle-v1` | ĐẠT |
 | **Số lượng ảnh thử nghiệm** | **36** ảnh | $\ge 20$ ảnh thật | ĐẠT |
-| **Recall Phương tiện (`car`, `motorcycle`, `bicycle`)** | **69.4%** | $\ge 90.0\%$ | **KHÔNG ĐẠT** |
-| **Tỷ lệ nhận dạng Biển số (Plate Recall)** | **55.6%** | $\ge 85.0\%$ | **KHÔNG ĐẠT** |
-| **Tỷ lệ phải sửa tay (`requires_confirmation`)** | **100.0%** | $< 10.0\%$ | **KHÔNG ĐẠT** |
+| **Tỷ lệ ảnh có box phương tiện** | **69.4%** | Cần nhãn box xe để tính recall | **CHƯA ĐO RECALL** |
+| **Tỷ lệ ảnh có box biển số** | **55.6%** | Cần nhãn box biển để tính recall | **CHƯA ĐO RECALL** |
+| **Tỷ lệ cần người kiểm tra (`requires_confirmation`)** | **100.0%** | Không đo tỷ lệ operator sửa biển | **CHƯA ĐO SỬA TAY** |
 | **Độ trễ Detector ONNX trung bình** | **93.27 ms** | $< 150$ ms | ĐẠT |
 | **Độ trễ OCR trung bình** | **127.64 ms** | $< 250$ ms | ĐẠT |
 | **Tổng độ trễ P95 (End-to-End)** | **371.5 ms** | $< 500$ ms | ĐẠT |

@@ -44,6 +44,7 @@ export default function StationPage() {
   const [useTicketCode, setUseTicketCode] = useState(false);
   const [lostTicket, setLostTicket] = useState(false);
   const [customerClasses, setCustomerClasses] = useState<{ id: string; name: string }[]>([]);
+  const [classesLoaded, setClassesLoaded] = useState(false);
   const [classId, setClassId] = useState('');
   const [vehicleType, setVehicleType] = useState('CAR');
   const [ticketKind, setTicketKind] = useState<PriceContext['ticket_kind']>('HOURLY');
@@ -58,6 +59,9 @@ export default function StationPage() {
   const scopedLane = selectedLane?.building_id ? selectedLane : undefined;
   const isOut = selectedLane?.direction === 'OUT';
   const priceContext: PriceContext | undefined = scopedLane && classId ? { vehicle_type: vehicleType, ticket_kind: ticketKind, customer_class_id: classId, ...(zoneId ? { zone_id: zoneId } : {}) } : undefined;
+  const missingPriceContext = (): ApiError => classesLoaded && customerClasses.length === 0
+    ? { status: 409, code: 'CUSTOMER_CLASS_NOT_CONFIGURED', message: 'Tòa nhà chưa có hạng khách. Quản trị viên cần cấu hình hạng khách và biểu phí trước khi check-in.' }
+    : { status: 422, code: 'PRICE_CONTEXT_REQUIRED', message: 'Chọn hạng khách và loại vé trước khi check-in.' };
   const [editingPlate, setEditingPlate] = useState(false);
   const manualKey = useRef(crypto.randomUUID());
   const confirming = useRef(false);
@@ -93,8 +97,9 @@ export default function StationPage() {
     const buildingId = scopedLane?.building_id;
     if (!buildingId || isOut) return;
     const controller = new AbortController();
+    setClassesLoaded(false);
     apiClient.get<{ id: string; name: string }[]>('/api/v1/pricing/customer-classes', { params: { building_id: buildingId }, signal: controller.signal })
-      .then(items => { if (!controller.signal.aborted) { setCustomerClasses(items); if (items.length) setClassId(items[0].id); } })
+      .then(items => { if (!controller.signal.aborted) { setCustomerClasses(items); setClassId(items[0]?.id ?? ''); setClassesLoaded(true); } })
       .catch(e => { if (!controller.signal.aborted) setActionError(e as ApiError); });
     return () => controller.abort();
   }, [scopedLane?.building_id, isOut]);
@@ -190,7 +195,7 @@ export default function StationPage() {
     resetFireMonitoring();
     const nextLane = lanes.find(lane => lane.id === laneId);
     if (nextLane?.building_id !== scopedLane?.building_id || nextLane?.direction === 'OUT') {
-      setCustomerClasses([]); setClassId('');
+      setCustomerClasses([]); setClassId(''); setClassesLoaded(false);
     }
     setSelectedLaneId(laneId);
     setExitSession(null);
@@ -208,7 +213,7 @@ export default function StationPage() {
   const confirm = async (detectionId: string, plate?: string) => {
     if (confirming.current) return;
     if (isOut && !mayCheckOut) throw { status: 403, code: 'FORBIDDEN', message: 'Bạn không có quyền thu tiền và cho xe ra.' };
-    if (!isOut && scopedLane && !priceContext) { setActionError({ status: 422, code: 'PRICE_CONTEXT_REQUIRED', message: 'Chọn hạng khách và loại vé trước khi check-in.' }); return; }
+    if (!isOut && scopedLane && !priceContext) { setActionError(missingPriceContext()); return; }
     confirming.current = true;
 
     setActionError(null);
@@ -244,7 +249,7 @@ export default function StationPage() {
   const confirmManual = async () => {
     if (confirming.current || !selectedLaneId || state === 'detecting' || state === 'reading') return;
     if (isOut && !mayCheckOut) { setActionError({ status: 403, code: 'FORBIDDEN', message: 'Bạn không có quyền thu tiền và cho xe ra.' }); return; }
-    if (!isOut && scopedLane && !priceContext) { setActionError({ status: 422, code: 'PRICE_CONTEXT_REQUIRED', message: 'Chọn hạng khách và loại vé trước khi check-in.' }); return; }
+    if (!isOut && scopedLane && !priceContext) { setActionError(missingPriceContext()); return; }
     confirming.current = true;
     beginConfirm();
     setActionError(null);
@@ -445,6 +450,7 @@ export default function StationPage() {
         <label className="field"><span>Hạng khách</span><select value={classId} onChange={e => setClassId(e.target.value)}><option value="">Chọn hạng khách</option>{customerClasses.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}</select></label>
         {(ticketKind === 'DAILY' || ticketKind === 'MONTHLY') && <label className="field"><span>Mã khu vực (nếu có nhiều gói)</span><input value={zoneId} onChange={e => setZoneId(e.target.value)} /></label>}
       </div>
+      {classesLoaded && customerClasses.length === 0 && <p role="alert" className="alert alert-danger">Tòa nhà chưa có hạng khách. Quản trị viên cần cấu hình hạng khách và biểu phí trước khi check-in.</p>}
     </div>}
 
     {exitSession ? <div className="grid-2 scan-grid station-checkout-grid">

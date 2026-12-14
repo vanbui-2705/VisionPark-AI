@@ -42,6 +42,19 @@ describe("Route guards", () => {
         vi.restoreAllMocks();
     });
 
+    it('keeps system building management unavailable to building admins', async () => {
+        localStorage.setItem('visionpark.access_token', 'tok');
+        const calls: string[] = [];
+        renderApp('/admin/buildings', async (url) => {
+            const path = String(url);
+            calls.push(path);
+            if (path.includes('/auth/me')) return j({ id: '1', username: 'building-admin', display_name: 'Building Admin', role: 'BUILDING_ADMIN', active: true });
+            return j([]);
+        });
+        expect(await screen.findByText(/403/i)).toBeInTheDocument();
+        expect(calls.some((path) => path.endsWith('/api/v1/buildings'))).toBe(false);
+    });
+
     it("guest -> /admin/lanes redirects to /login", async () => {
         renderApp("/admin/lanes");
 
@@ -222,9 +235,9 @@ describe("Route guards", () => {
             return j([]);
         });
 
-        expect(await screen.findByRole("heading", { name: "Tòa nhà & Cơ sở" })).toBeInTheDocument();
-        expect(screen.getByRole("heading", { name: "System Health" })).toBeInTheDocument();
-        expect(screen.getByRole("heading", { name: "Phân bổ vai trò hệ thống" })).toBeInTheDocument();
+        expect(await screen.findByRole("heading", { name: "Tổng quan hệ thống" })).toBeInTheDocument();
+        expect(screen.getByRole("heading", { name: "Tòa nhà đã tạo" })).toBeInTheDocument();
+        expect(screen.getByRole("heading", { name: "Công việc chính" })).toBeInTheDocument();
 
         expect(screen.queryByRole("link", { name: /Quét biển số/i })).not.toBeInTheDocument();
         expect(screen.queryByRole("link", { name: /Lịch sử nhận diện/i })).not.toBeInTheDocument();

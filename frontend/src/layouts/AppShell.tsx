@@ -53,6 +53,7 @@ function SidebarIcon({ to, fallback }: { to: string; fallback: string }) {
 
 const NAV: NavItem[] = [
   { to: '/admin/dashboard', label: 'Dashboard', icon: '▣', perm: 'dashboard.read' },
+  { to: '/admin/buildings', label: 'Tòa nhà', icon: '▤', perm: 'buildings.manage' },
   { to: '/admin/m5', label: 'Báo cáo vận hành', icon: '▦', perm: 'finance.report.read' },
   { to: '/station/scan', label: 'Quét biển số', icon: '◎', perm: 'station.use' },
   { to: '/detections', label: 'Lịch sử nhận diện', icon: '≡', perm: 'detections.read' },
@@ -74,6 +75,7 @@ const NAV: NavItem[] = [
 
 const TITLE_MAP: Record<string, string> = {
   '/admin/dashboard': 'Dashboard',
+  '/admin/buildings': 'Tòa nhà',
   '/admin/m5': 'Báo cáo',
   '/station/scan': 'Quét biển số',
   '/detections': 'Lịch sử nhận diện',

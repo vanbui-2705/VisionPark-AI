@@ -1,5 +1,8 @@
 # API Contract — Phase 2
 
+Tạo tòa nhà từ `/admin/buildings` gọi `POST /api/v1/buildings/provision` với `building` (code, name, address, timezone) và `admin` (username, display_name, email). Backend tạo Building, ParkingLot, tài khoản BUILDING_ADMIN và membership trong cùng một transaction; phản hồi gồm `building`, `admin`, `temporary_password` với `Cache-Control: no-store`. Mật khẩu tạm không được ghi vào audit và chỉ hiển thị một lần trên giao diện.
+Tòa nhà đã có dùng `POST /api/v1/buildings/{id}/admins` để thêm quản trị viên, trả về `user` và `temporary_password`.
+
 Nguồn: `src/api/client.ts`, `src/api/services.ts`, OpenAPI backend tại `/docs`.
 Base URL là origin backend (`VITE_API_BASE_URL`), không chứa `/api/v1`.
 Trong Compose dùng `/` để đi qua reverse proxy cùng origin.

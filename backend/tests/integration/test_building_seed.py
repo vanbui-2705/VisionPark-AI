@@ -14,9 +14,14 @@ def test_two_building_demo_is_repeatable_and_does_not_reset_passwords(client, db
     seed_demo(db_session, "first-demo-password")
     first = db_session.scalar(select(User).where(User.username == "demo_a_operator"))
     original_hash = first.password_hash
+    legacy_admin = db_session.scalar(select(User).where(User.username == "demo_a_building_admin"))
+    legacy_admin.must_change_password = True
+    db_session.commit()
     seed_demo(db_session, "second-demo-password")
     db_session.refresh(first)
+    db_session.refresh(legacy_admin)
     assert first.password_hash == original_hash
+    assert legacy_admin.must_change_password is False
     assert verify_password("first-demo-password", first.password_hash)
     assert (
         db_session.scalar(
@@ -41,6 +46,12 @@ def test_two_building_demo_is_repeatable_and_does_not_reset_passwords(client, db
             f"DEMO_{code.upper()}_IN",
             f"DEMO_{code.upper()}_OUT",
         }
+        admin_token = login(client, f"demo_{code}_building_admin", "first-demo-password")[
+            "access_token"
+        ]
+        admin_me = client.get("/api/v1/auth/me", headers={"Authorization": f"Bearer {admin_token}"})
+        assert admin_me.status_code == 200
+        assert admin_me.json()["must_change_password"] is False
 
 
 def test_demo_seed_rejects_collisions_and_short_password_without_commit(client, db_session):

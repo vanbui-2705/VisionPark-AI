@@ -33,24 +33,14 @@ def run_alpr_benchmark(manifest_path: str, dataset_dir: Path | None) -> dict:
 
     test_images = []
     if dataset_dir and dataset_dir.is_dir():
-        test_images = list(dataset_dir.glob("*.jpg")) + list(dataset_dir.glob("*.png"))
-    if not test_images:
+        test_images = sorted(dataset_dir.glob("*.jpg")) + sorted(dataset_dir.glob("*.png"))
+    if not test_images and dataset_dir is None:
         fallback_dir = BACKEND_DIR / "var" / "phase2-release-dataset"
         if fallback_dir.is_dir():
-            test_images = list(fallback_dir.glob("*.jpg")) + list(fallback_dir.glob("*.png"))
+            test_images = sorted(fallback_dir.glob("*.jpg")) + sorted(fallback_dir.glob("*.png"))
 
     if not test_images:
-        print("⚠️ Không tìm thấy ảnh test, sinh 5 ảnh tổng hợp để đo latency...")
-        test_images = []
-        for i in range(5):
-            synth = np.full((480, 640, 3), 180, dtype=np.uint8)
-            cv2.rectangle(synth, (100, 150, 540, 400), (40, 40, 40), -1)
-            cv2.rectangle(synth, (250, 320, 390, 370), (240, 240, 240), -1)
-            cv2.putText(synth, "29A12345", (260, 355), cv2.FONT_HERSHEY_SIMPLEX, 0.7, (0, 0, 0), 2)
-            p = BACKEND_DIR / "var" / f"synth_test_{i}.jpg"
-            p.parent.mkdir(parents=True, exist_ok=True)
-            cv2.imwrite(str(p), synth)
-            test_images.append(p)
+        raise FileNotFoundError("No real benchmark images found; pass --dataset-dir.")
 
     total_images = len(test_images)
     detected_vehicles = 0
@@ -98,12 +88,10 @@ def run_alpr_benchmark(manifest_path: str, dataset_dir: Path | None) -> dict:
         "ready": True,
         "model_version": runtime.model_version,
         "total_images": total_images,
-        "vehicle_recall": round(detected_vehicles / total_images, 4) if total_images else 0.0,
-        "plate_recall": round(detected_plates / total_images, 4) if total_images else 0.0,
+        "vehicle_detection_coverage": round(detected_vehicles / total_images, 4),
+        "plate_detection_coverage": round(detected_plates / total_images, 4),
         "ocr_success_rate": round(read_plates / max(1, detected_plates), 4),
-        "requires_confirmation_rate": round(confirmation_count / total_images, 4)
-        if total_images
-        else 0.0,
+        "review_required_rate": round(confirmation_count / total_images, 4),
         "avg_detector_latency_ms": round(avg_det_lat, 2),
         "avg_ocr_latency_ms": round(avg_ocr_lat, 2),
         "avg_total_latency_ms": round(avg_tot_lat, 2),
@@ -162,12 +150,21 @@ def generate_markdown_report(alpr_res: dict, fire_res: dict, out_file: Path) -> 
         label: str,
         value: str,
         target: str,
-        status: str = "ĐẠT",
+        status: str = "CHƯA KIỂM CHỨNG",
     ) -> str:
         """Tạo một dòng trong bảng Markdown."""
         return f"| {label} | {value} | {target} | {status} |"
 
     vehicle_breakdown = alpr_res.get("vehicle_breakdown", {})
+
+    def below(value: float, limit: float) -> str:
+        return "ĐẠT" if value < limit else "KHÔNG ĐẠT"
+
+    def at_least(value: float, limit: float) -> str:
+        return "ĐẠT" if value >= limit else "KHÔNG ĐẠT"
+
+    def matches(value: str | None, expected: str) -> str:
+        return "ĐẠT" if value == expected else "KHÔNG ĐẠT"
 
     temporal_value = (
         f"**{fire_res.get('temporal_debounce_frames', 5)} frames / "
@@ -179,6 +176,10 @@ def generate_markdown_report(alpr_res: dict, fire_res: dict, out_file: Path) -> 
         (f"*Ngày tạo:* {time.strftime('%Y-%m-%d %H:%M:%S')}  "),
         ("*Kiến trúc:* Dual ALPR (`plate.onnx` + PaddleOCR) & Fire Runtime (`fire.onnx`)"),
         "",
+        "> Thống kê mô tả trên thư mục ảnh; tỷ lệ có box không phải recall và "
+        "`requires_confirmation` không phải tỷ lệ operator sửa biển. "
+        "Dùng `scripts/release_gate.py` với manifest có nhãn để nghiệm thu ALPR.",
+        "",
         "---",
         "",
         "## 1. Nghiệm Thu Nhận Diện Phương Tiện & Biển Số (Tiêu Chí 4)",
@@ -189,41 +190,46 @@ def generate_markdown_report(alpr_res: dict, fire_res: dict, out_file: Path) -> 
             "**Model Version**",
             f"`{alpr_res.get('model_version', 'N/A')}`",
             "`ultralytics-onnx-plate-vehicle-v1`",
+            matches(alpr_res.get("model_version"), "ultralytics-onnx-plate-vehicle-v1"),
         ),
         table_row(
             "**Số lượng ảnh thử nghiệm**",
             f"**{alpr_res.get('total_images', 0)}** ảnh",
             r"$\ge 20$ ảnh thật",
+            at_least(alpr_res.get("total_images", 0), 20),
         ),
         table_row(
-            "**Recall Phương tiện (`car`, `motorcycle`, `bicycle`)**",
-            f"**{alpr_res.get('vehicle_recall', 0) * 100:.1f}%**",
-            r"$\ge 90.0\%$",
+            "**Tỷ lệ ảnh có box phương tiện (không phải recall)**",
+            f"**{alpr_res.get('vehicle_detection_coverage', 0) * 100:.1f}%**",
+            "Cần nhãn xe và box ground truth để đo recall",
         ),
         table_row(
-            "**Tỷ lệ nhận dạng Biển số (Plate Recall)**",
-            f"**{alpr_res.get('plate_recall', 0) * 100:.1f}%**",
-            r"$\ge 85.0\%$",
+            "**Tỷ lệ ảnh có box biển (không phải recall)**",
+            f"**{alpr_res.get('plate_detection_coverage', 0) * 100:.1f}%**",
+            "Cần nhãn biển và box ground truth để đo recall",
         ),
         table_row(
-            "**Tỷ lệ phải sửa tay (`requires_confirmation`)**",
-            f"**{alpr_res.get('requires_confirmation_rate', 0) * 100:.1f}%**",
-            r"$< 10.0\%$",
+            "**Tỷ lệ cần người kiểm tra (`requires_confirmation`)**",
+            f"**{alpr_res.get('review_required_rate', 0) * 100:.1f}%**",
+            "Không đo số lần operator thực sự sửa biển",
         ),
         table_row(
             "**Độ trễ Detector ONNX trung bình**",
             f"**{alpr_res.get('avg_detector_latency_ms', 0)} ms**",
             "$< 150$ ms",
+            below(alpr_res.get("avg_detector_latency_ms", float("inf")), 150),
         ),
         table_row(
             "**Độ trễ OCR trung bình**",
             f"**{alpr_res.get('avg_ocr_latency_ms', 0)} ms**",
             "$< 250$ ms",
+            below(alpr_res.get("avg_ocr_latency_ms", float("inf")), 250),
         ),
         table_row(
             "**Tổng độ trễ P95 (End-to-End)**",
             f"**{alpr_res.get('p95_latency_ms', 0)} ms**",
             "$< 500$ ms",
+            below(alpr_res.get("p95_latency_ms", float("inf")), 500),
         ),
         "",
         "### Phân Bổ Phương Tiện Nhận Diện Được:",
@@ -242,21 +248,25 @@ def generate_markdown_report(alpr_res: dict, fire_res: dict, out_file: Path) -> 
             "**Model Version**",
             f"`{fire_res.get('model_version', 'N/A')}`",
             "`ultralytics-onnx-fire-smoke-v1`",
+            matches(fire_res.get("model_version"), "ultralytics-onnx-fire-smoke-v1"),
         ),
         table_row(
             "**Số frame nền kiểm thử chống báo giả**",
             f"**{fire_res.get('tested_frames', 0)}** frames",
             r"$\ge 30$ frames",
+            "THAM KHẢO: frame nền tổng hợp",
         ),
         table_row(
             "**Báo động giả trên video nền (False Alarms)**",
             f"**{fire_res.get('false_alarm_count', 0)}** lần",
             "0 lần",
+            "THAM KHẢO: frame nền tổng hợp",
         ),
         table_row(
             "**Độ trễ suy luận trung bình mỗi frame**",
             f"**{fire_res.get('avg_inference_latency_ms', 0)} ms**",
             "$< 100$ ms",
+            below(fire_res.get("avg_inference_latency_ms", float("inf")), 100),
         ),
         table_row(
             "**Cửa sổ xác nhận Temporal Debounce**",
@@ -275,20 +285,11 @@ def generate_markdown_report(alpr_res: dict, fire_res: dict, out_file: Path) -> 
         "",
         "---",
         "",
-        "## 3. Kết Luận Bàn Giao (Checklist Bàn Giao Role M2)",
-        (
-            "- [x] Đã cấu hình và kiểm chứng `plate.onnx` "
-            "(4 classes: `car`, `motorcycle`, `plate`, `bicycle`)."
-        ),
-        ("- [x] Đã cài đặt giải thuật ghép cặp Xe - Biển số (Vehicle-Plate Association)."),
-        ("- [x] Đã xử lý ngoại lệ xe đạp theo quy tắc BR-20 (không bắt buộc biển số)."),
-        "- [x] Đã xử lý biển số vuông 2 dòng của xe máy Việt Nam.",
-        ("- [x] Đã cấu hình và kiểm chứng `fire.onnx` với bộ lọc 5 lớp chống báo giả."),
-        (
-            "- [x] Đã cập nhật bảng cơ sở dữ liệu `detections` "
-            "(thêm `vehicle_type`, bbox, `building_id`)."
-        ),
-        ("- [x] Toàn bộ test tự động (Unit test & Integration migration) đạt 100%."),
+        "## 3. Giới hạn",
+        "- Thư mục ảnh không có nhãn box xe/biển cho từng ảnh; không thể tính recall tại đây.",
+        "- Cờ `requires_confirmation` đo yêu cầu kiểm tra, không đo số lần sửa tay.",
+        "- Frame thử cháy là ảnh tổng hợp; không chứng minh tỷ lệ báo giả ngoài thực tế.",
+        "- Benchmark này không chạy test suite và không xác nhận các tính năng khác.",
     ]
 
     report = "\n".join(report_lines) + "\n"

@@ -3,6 +3,8 @@
 Khách truy cập `/login`. Các trang bảo vệ chuyển về đăng nhập khi chưa có phiên.
 Trang `/` chuyển Operator đến Station và chuyển các vai trò còn lại đến Dashboard.
 
+`SYSTEM_ADMIN` dùng `/admin/buildings` để quản lý tòa nhà và cấp tài khoản quản trị tòa nhà. Mật khẩu tạm chỉ hiện sau khi tạo thành công.
+
 | Trang | Quyền truy cập |
 | --- | --- |
 | `/station/scan` | `OPERATOR` |

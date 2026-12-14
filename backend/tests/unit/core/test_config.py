@@ -41,6 +41,29 @@ def test_cors_origins_are_parsed_and_trimmed() -> None:
     assert settings.cors_origin_list == ["http://one.test", "http://two.test"]
 
 
+@pytest.mark.parametrize(
+    "setting,value,reason",
+    [
+        ("debug", True, "DEBUG must be false"),
+        ("auto_seed", True, "AUTO_SEED must be false"),
+        ("database_url", "sqlite:///:memory:", "Production requires the PostgreSQL"),
+        ("cors_origins", "*", "CORS_ORIGINS must not contain"),
+    ],
+)
+def test_production_rejects_unsafe_settings(setting, value, reason):
+    values = {
+        "environment": "production",
+        "auto_seed": False,
+        "debug": False,
+        "database_url": "postgresql+psycopg://user:password@db:5432/visionpark",
+        "jwt_secret_key": "unique-test-secret-with-at-least-32-characters",
+        "seed_admin_password": "long-enough-password",
+    }
+    values[setting] = value
+    with pytest.raises(ValidationError, match=reason):
+        Settings(_env_file=None, **values)
+
+
 def test_alembic_cli_reads_dotenv(tmp_path, monkeypatch):
     from pathlib import Path
 
