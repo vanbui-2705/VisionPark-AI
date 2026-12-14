@@ -5,6 +5,8 @@ Frontend lấy vai trò từ `GET /api/v1/auth/me`. Menu, route và chức năng
 `PermissionGuard` hiển thị trang 403 của ứng dụng. Backend xác thực độc lập và lọc
 dữ liệu theo tòa nhà đã gán.
 
+Quyền `buildings.manage` chỉ dành cho `SYSTEM_ADMIN`: mở `/admin/buildings`, xem và tạo tòa nhà, quản lý tài khoản quản trị tòa nhà và bật/tắt trạng thái.
+
 - `SYSTEM_ADMIN` quản trị hệ thống, tòa nhà, người dùng, phân quyền, báo cáo, audit, Error Center và chẩn đoán hạ tầng ALPR/hệ thống. Vai trò này xem cấu hình làn và **không** thực hiện vận hành trạm (`Quét biển số`, `Lịch sử nhận diện`, `Lịch sử đỗ xe`).
 - `BUILDING_ADMIN` quản lý làn, cấu hình bãi, biểu phí, vé và nhân viên trong tòa. Vai trò này xem lịch sử nhận diện, lịch sử đỗ xe, audit và Error Center theo tòa. Quyền xử lý hóa đơn và sự cố theo phạm vi tòa dùng các API riêng.
 - `OPERATOR` vận hành Station (`Quét biển số`, check-in/check-out), xem lịch sử nhận diện, lịch sử đỗ xe và thông tin làn.

@@ -64,10 +64,10 @@ class FireSmokeDetectorRuntime:
         self._load_error: ALPRNotReadyError | None = None
         self._inference_lock = threading.Lock()
 
-        # Rolling history per (camera_id, event_type) -> deque of DetectionHistoryItem
-        self._history: dict[tuple[str, str], collections.deque[DetectionHistoryItem]] = (
-            collections.defaultdict(lambda: collections.deque(maxlen=30))
-        )
+        # Camera identifiers may repeat across buildings; keep their evidence isolated.
+        self._history: dict[
+            tuple[str | None, str, str], collections.deque[DetectionHistoryItem]
+        ] = collections.defaultdict(lambda: collections.deque(maxlen=30))
 
         try:
             self._manifest = self._read_manifest()
@@ -203,10 +203,15 @@ class FireSmokeDetectorRuntime:
                     return True
         return False
 
-    def reset_camera(self, camera_id: str) -> None:
+    def reset_camera(self, camera_id: str, *, building_id: str | None = None) -> None:
         """Reset temporal history for a specific camera."""
+        if building_id is None:
+            for key in tuple(self._history):
+                if key[1] == camera_id:
+                    self._history.pop(key, None)
+            return
         for event_type in ("FIRE", "SMOKE"):
-            self._history.pop((camera_id, event_type), None)
+            self._history.pop((building_id, camera_id, event_type), None)
 
     def process_frame(
         self,
@@ -293,7 +298,7 @@ class FireSmokeDetectorRuntime:
         # Process each detected class
         for event_type in ("FIRE", "SMOKE"):
             matching = [c for c in raw_candidates if c[0] == event_type]
-            history = self._history[(camera_id, event_type)]
+            history = self._history[(building_id, camera_id, event_type)]
 
             if matching:
                 # Pick detection with highest confidence in current frame

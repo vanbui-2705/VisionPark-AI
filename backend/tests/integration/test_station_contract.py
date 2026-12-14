@@ -6,10 +6,13 @@ from sqlalchemy import func, select
 
 from app.modules.alpr.models import Detection
 from app.modules.audit_logs.models import AuditLog
+from app.modules.barriers.models import BarrierEvent
+from app.modules.checkin.counter_models import CounterEvent
+from app.modules.checkin.lifecycle_models import LifecycleEvent
 from app.modules.checkin.models import ParkingTransaction
 
 
-def test_preview_final_confirm_and_retry(client, db_session, operator_headers):
+def test_preview_final_confirm_and_retry(client, db_session, operator_headers, admin_token):
     lanes = client.get("/api/v1/lanes/active", headers=operator_headers)
     assert lanes.status_code == 200
     lane = next(row for row in lanes.json() if row["direction"] == "IN")
@@ -76,8 +79,47 @@ def test_preview_final_confirm_and_retry(client, db_session, operator_headers):
     assert replay.json()["transaction"]["id"] == transaction["id"]
     assert db_session.scalar(select(func.count()).select_from(ParkingTransaction)) == 1
     assert db_session.scalar(select(func.count()).select_from(AuditLog)) == 2
+    transaction_id = transaction["id"]
+    history = client.get(
+        "/api/v1/parking/transactions?paginated=true&q=30F12345",
+        headers=operator_headers,
+    )
+    assert history.status_code == 200
+    assert history.json()["total"] == 1
+    assert history.json()["data"][0]["id"] == transaction_id
+    assert history.json()["data"][0]["original_ai_plate"] != "30F12345"
+
+    timeline_response = client.get(
+        f"/api/v1/lifecycle/sessions/{transaction_id}", headers=operator_headers
+    )
+    assert timeline_response.status_code == 200
+    timeline = timeline_response.json()["timeline"]
+    assert [event["event_type"] for event in timeline] == [
+        "OPERATOR_CORRECTED",
+        "ACCESS_DECIDED",
+        "CHECKED_IN",
+        "BARRIER_OPENED_IN",
+    ]
+    assert timeline_response.json()["check_in_image_url"] == transaction["image_url"]
+
+    audit = client.get(
+        f"/api/v1/audit-logs/?paginated=true&resource_id={transaction_id}",
+        headers={"Authorization": f"Bearer {admin_token}"},
+    )
+    assert audit.status_code == 200
+    assert audit.json()["total"] == 1
+    assert audit.json()["data"][0]["action"] == "CREATE_CHECKIN"
+    assert audit.json()["data"][0]["after"]["final_plate"] == "30F12345"
+    assert audit.json()["data"][0]["correlation_id"] == first.headers["X-Correlation-ID"]
+
+    assert db_session.scalar(select(func.count()).select_from(CounterEvent)) == 1
+    assert db_session.scalar(select(func.count()).select_from(BarrierEvent)) == 1
+    assert db_session.scalar(select(func.count()).select_from(LifecycleEvent)) == 4
     changed = client.post(path, json={**payload, "confirmed_plate": "30F12346"}, headers=headers)
     assert changed.status_code == 409
+    assert db_session.scalar(select(func.count()).select_from(ParkingTransaction)) == 1
+    assert db_session.scalar(select(func.count()).select_from(AuditLog)) == 2
+    assert db_session.scalar(select(func.count()).select_from(CounterEvent)) == 1
     detail = client.get(f"/api/v1/alpr/detections/{detection_id}", headers=operator_headers).json()
     assert detail["confirmed_plate"] == "30F12345"
     assert detail["confirmed_at"] is not None
@@ -123,3 +165,6 @@ def test_failed_checkin_does_not_confirm_detection(client, db_session, operator_
     db_session.refresh(detection)
     assert detection.is_confirmed is False
     assert db_session.scalar(select(func.count()).select_from(AuditLog)) == 0
+    assert db_session.scalar(select(func.count()).select_from(ParkingTransaction)) == 0
+    assert db_session.scalar(select(func.count()).select_from(CounterEvent)) == 0
+    assert db_session.scalar(select(func.count()).select_from(BarrierEvent)) == 0

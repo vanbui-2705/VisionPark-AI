@@ -2,6 +2,7 @@ import type { CurrentUser, UserRole } from '../api/types.ts'
 
 export type Permission =
   | 'dashboard.read'
+  | 'buildings.manage'
   | 'operations.report.read'
   | 'finance.report.read'
   | 'station.use'
@@ -18,7 +19,6 @@ export type Permission =
   | 'lanes.manage'
   | 'users.read'
   | 'users.manage'
-  | 'buildings.manage'
   | 'lot-settings.manage'
   | 'roles.read'
   | 'permissions.read'
@@ -47,6 +47,7 @@ export interface PermissionEntry {
 
 export const PERMISSION_MATRIX: PermissionEntry[] = [
   { perm: 'dashboard.read', label: 'Dashboard', admin: true, buildingAdmin: true, operator: false, accountant: true },
+  { perm: 'buildings.manage', label: 'Quản lý tòa nhà', admin: true, buildingAdmin: false, operator: false, accountant: false },
   { perm: 'operations.report.read', label: 'Báo cáo vận hành tòa nhà', admin: true, buildingAdmin: true, operator: false, accountant: false },
   { perm: 'finance.report.read', label: 'Báo cáo doanh thu', admin: true, buildingAdmin: true, operator: false, accountant: true },
   { perm: 'station.use', label: 'Quét biển số', admin: false, buildingAdmin: false, operator: true, accountant: false },
@@ -63,7 +64,6 @@ export const PERMISSION_MATRIX: PermissionEntry[] = [
   { perm: 'lanes.manage', label: 'Quản lý làn xe', admin: false, buildingAdmin: true, operator: false, accountant: false },
   { perm: 'users.read', label: 'Xem người dùng', admin: true, buildingAdmin: true, operator: false, accountant: false },
   { perm: 'users.manage', label: 'Quản lý người dùng', admin: true, buildingAdmin: true, operator: false, accountant: false },
-  { perm: 'buildings.manage', label: 'Quản lý tòa nhà', admin: true, buildingAdmin: false, operator: false, accountant: false },
   { perm: 'lot-settings.manage', label: 'Cấu hình bãi xe và biểu phí', admin: false, buildingAdmin: true, operator: false, accountant: false },
   { perm: 'roles.read', label: 'Xem vai trò', admin: true, buildingAdmin: false, operator: false, accountant: false },
   { perm: 'permissions.read', label: 'Xem ma trận phân quyền', admin: true, buildingAdmin: false, operator: false, accountant: false },

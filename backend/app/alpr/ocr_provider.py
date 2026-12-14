@@ -92,7 +92,7 @@ def select_plate_candidate(candidates: list[OCRCandidate]) -> OCRReadResult:
     if not grouped:
         return OCRReadResult(None, None, 0.0)
 
-    def support_score(normalized: str, agreeing: list[OCRCandidate]) -> tuple[float, int, float]:
+    def support_score(agreeing: list[OCRCandidate]) -> tuple[float, int, float]:
         best_by_family: dict[str, float] = {}
         for candidate in agreeing:
             family = candidate.source.partition(":")[0]
@@ -100,19 +100,18 @@ def select_plate_candidate(candidates: list[OCRCandidate]) -> OCRReadResult:
         confidences = list(best_by_family.values())
         average_confidence = sum(confidences) / len(confidences)
         consensus_bonus = 0.08 * (len(confidences) - 1)
-        length_bonus = 0.025 * max(0, len(normalized) - 7)
         malformed_dot_penalty = (
             -0.25 if all(_has_malformed_serial_dot(c.raw_text) for c in agreeing) else 0.0
         )
         return (
-            average_confidence + consensus_bonus + length_bonus + malformed_dot_penalty,
+            average_confidence + consensus_bonus + malformed_dot_penalty,
             len(confidences),
             max(confidences),
         )
 
     normalized, agreeing = max(
         grouped.items(),
-        key=lambda item: support_score(item[0], item[1]),
+        key=lambda item: support_score(item[1]),
     )
     best = max(
         agreeing,

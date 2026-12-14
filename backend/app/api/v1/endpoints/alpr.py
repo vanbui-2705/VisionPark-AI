@@ -61,6 +61,7 @@ def resolve_alpr_service(
 @router.post("/detections", response_model=ALPRHTTPResponse)
 async def create_detection(
     current_user: DetectionRunner,
+    settings: Annotated[Settings, Depends(get_settings)],
     lane_id: str = Form(...),
     image: UploadFile = File(...),
     mode: Literal["preview", "final"] = Form("preview"),
@@ -98,7 +99,7 @@ async def create_detection(
             message="Định dạng ảnh không hợp lệ. Hệ thống chỉ hỗ trợ JPEG và PNG.",
         )
 
-    image_bytes = await image.read()
+    image_bytes = await image.read(settings.upload_max_bytes + 1)
 
     actual_type = (
         "image/png"
@@ -115,7 +116,7 @@ async def create_detection(
         )
 
     # 2. Check dung lượng
-    MAX_SIZE = 5 * 1024 * 1024
+    MAX_SIZE = settings.upload_max_bytes
     if len(image_bytes) > MAX_SIZE:
         raise AppError(
             status_code=422,
@@ -451,6 +452,7 @@ def confirm_detection(
 @router.post("/fire-detection", response_model=list[FireSignalEvent])
 async def detect_fire_smoke(
     current_user: StationUser,
+    settings: Annotated[Settings, Depends(get_settings)],
     camera_id: str = Form(...),
     image: UploadFile = File(...),
     building_id: str | None = Form(None),
@@ -459,13 +461,35 @@ async def detect_fire_smoke(
     request: Request = None,
 ):
     """API phat hien Khoi va Lua tu camera an ninh giam sat bai xe (SPEC-AI-03)."""
+    if demo_mode and settings.environment == "production":
+        raise AppError(
+            status_code=403,
+            code="DEMO_MODE_DISABLED",
+            message="Demo mode is unavailable in production.",
+        )
+    scoped_building = getattr(request.state, "building_id", None) if request else None
+    if scoped_building is not None:
+        if building_id is not None and building_id != str(scoped_building):
+            raise AppError(
+                status_code=403,
+                code="BUILDING_ACCESS_DENIED",
+                message="The account has no access to this building.",
+            )
+        building_id = str(scoped_building)
+    image_bytes = await image.read(settings.upload_max_bytes + 1)
+    if not image_bytes or len(image_bytes) > settings.upload_max_bytes:
+        raise AppError(
+            status_code=422,
+            code="INVALID_IMAGE_SIZE",
+            message="Image exceeds the configured upload size limit or is empty.",
+        )
     fire_runtime = getattr(request.app.state, "fire_runtime", None) if request else None
     try:
         if fire_runtime is None:
             raise ALPRNotReadyError("Fire runtime is not configured.")
         return await run_in_threadpool(
             fire_runtime.process_frame,
-            await image.read(),
+            image_bytes,
             camera_id,
             building_id=building_id,
             zone_code=zone_code,

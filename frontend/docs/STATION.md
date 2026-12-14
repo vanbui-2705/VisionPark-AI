@@ -4,6 +4,8 @@ Station dùng `/station/scan` cho `OPERATOR` và `SYSTEM_ADMIN`. Hai URL cũ
 `/station/fullscreen` và `/station/scan/fullscreen` áp dụng cùng kiểm tra quyền.
 Building Admin giám sát qua lịch sử nhận diện và lịch sử đỗ xe trong tòa.
 
+Khi lane IN chưa có hạng khách, Station báo rõ cấu hình tòa nhà còn thiếu. Hạng khách được nạp theo `building_id` của lane; sau khi cấu hình xong, chọn lại lane để tải danh sách mới. Lần xác nhận bị chặn trước request không tạo lịch sử check-in.
+
 - Chọn một lane IN hoặc OUT active từ backend; chọn JPEG/PNG hoặc MP4 local.
 - Ảnh `.jpg/.jpeg/.png` vẫn được nhận khi trình duyệt không cung cấp MIME type; frontend chuẩn hóa MIME trước khi gửi backend. MP4 được phát local, mỗi frame capture được gửi dưới dạng JPEG với `VIDEO_FRAME` và timestamp.
 - Giám sát cháy chạy song song với ALPR: khi video đang phát, Station tự lấy một JPEG tối đa 640 px mỗi 2,5 giây; ảnh tĩnh được kiểm tra cháy cùng lúc người dùng bấm nhận diện. Request dùng `camera_id` cấu hình trên lane (fallback về lane ID), `building_id` của lane và `demo_mode=true`.

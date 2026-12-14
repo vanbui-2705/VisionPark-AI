@@ -55,11 +55,23 @@ def test_crops_from_one_preprocessing_family_only_cast_one_vote():
     assert result.normalized_text == "51B04392"
 
 
-def test_five_digit_serial_wins_when_candidate_confidence_is_nearly_tied():
+def test_four_digit_serial_is_not_overridden_by_five_digit_length():
     result = select_plate_candidate(
         [
-            OCRCandidate("29A 7952", 0.781, "original:combined"),
-            OCRCandidate("29A 74952", 0.763, "clahe:combined"),
+            OCRCandidate("29A 1234", 0.781, "original:combined"),
+            OCRCandidate("29A 61234", 0.763, "clahe:combined"),
+        ]
+    )
+
+    assert result.normalized_text == "29A1234"
+
+
+def test_five_digit_serial_wins_with_independent_ocr_support():
+    result = select_plate_candidate(
+        [
+            OCRCandidate("29A 7952", 0.781, "original:tight"),
+            OCRCandidate("29A 74952", 0.763, "original:combined"),
+            OCRCandidate("29A 74952", 0.770, "clahe:combined"),
         ]
     )
 
