@@ -253,3 +253,86 @@ def test_two_line_square_plate_falls_back_when_split_fails(monkeypatch):
     assert result.raw_text == "29A1 12345"
     assert result.normalized_text == "29A112345"
     assert round(result.confidence, 4) == 0.88
+
+
+def test_malformed_dotted_motorbike_serial_loses_to_clean_five_digit_plate():
+    result = select_plate_candidate(
+        [
+            OCRCandidate("29-E1 46.78", 0.91, "original:combined"),
+            OCRCandidate("29-E1 456.78", 0.86, "clahe:combined"),
+        ]
+    )
+
+    assert result.raw_text == "29-E1 456.78"
+    assert result.normalized_text == "29E145678"
+
+
+def test_two_line_square_plate_rejects_three_digit_bottom_and_uses_clahe(monkeypatch):
+    class ThreeDigitOriginalRec:
+        def __init__(self, **kwargs):
+            pass
+
+        def predict(self, **kwargs):
+            def predict_one(crop):
+                h, _ = crop.shape[:2]
+                if h == 57:
+                    return {"rec_texts": [], "rec_scores": []}
+                # Original uses {60, 200}; mocked CLAHE uses {20, 240}.
+                is_clahe = int(crop.min()) < 40 or int(crop.max()) > 220
+                if float(crop.mean()) < 125:
+                    return {"rec_texts": ["30-N7"], "rec_scores": [0.95]}
+                if is_clahe:
+                    return {"rec_texts": ["6789"], "rec_scores": [0.99]}
+                return {"rec_texts": ["689"], "rec_scores": [0.89]}
+
+            return _predict_each(kwargs["input"], predict_one)
+
+    monkeypatch.setitem(
+        sys.modules, "paddleocr", SimpleNamespace(TextRecognition=ThreeDigitOriginalRec)
+    )
+    provider = PaddleOCRTextRecognition()
+
+    def fake_clahe(crop: np.ndarray) -> np.ndarray:
+        out = crop.copy()
+        out[:28] = 20
+        out[28:] = 240
+        return out
+
+    monkeypatch.setattr(provider, "_clahe", fake_clahe)
+    image = np.zeros((57, 72, 3), dtype=np.uint8)
+    image[:28] = 60
+    image[28:] = 200
+
+    result = provider.recognize(image)
+
+    assert result.raw_text == "30-N7 6789"
+    assert result.normalized_text == "30N76789"
+
+
+def test_wide_two_row_car_plate_splits_when_one_row_trims_fail(monkeypatch):
+    class WideTwoRowCarRec:
+        def __init__(self, **kwargs):
+            pass
+
+        def predict(self, **kwargs):
+            def predict_one(crop):
+                h, _ = crop.shape[:2]
+                if h == 56:
+                    return {"rec_texts": ["B .45"], "rec_scores": [0.52]}
+                if float(crop.mean()) < 125:
+                    return {"rec_texts": ["30L"], "rec_scores": [0.94]}
+                return {"rec_texts": ["845.45"], "rec_scores": [0.98]}
+
+            return _predict_each(kwargs["input"], predict_one)
+
+    monkeypatch.setitem(sys.modules, "paddleocr", SimpleNamespace(TextRecognition=WideTwoRowCarRec))
+    provider = PaddleOCRTextRecognition()
+    # Aspect ratio 91 / 56 = 1.625 (modern 330x165mm two-row Vietnamese car plate)
+    image = np.zeros((56, 91, 3), dtype=np.uint8)
+    image[:28] = 50
+    image[28:] = 200
+
+    result = provider.recognize(image)
+
+    assert result.raw_text == "30L 845.45"
+    assert result.normalized_text == "30L84545"

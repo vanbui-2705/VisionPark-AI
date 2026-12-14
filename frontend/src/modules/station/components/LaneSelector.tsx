@@ -15,10 +15,10 @@ export default function LaneSelector({
 }: Props) {
   const active = lanes.filter(lane => lane.active);
   return <label className="field scan-control-group" htmlFor="lane-select">
-    <span>Lane</span>
+    <span>{translate("Làn xe")}</span>
     <span className="scan-select-wrap">
-      <select id="lane-select" className="scan-select" aria-label="Lane" value={selectedLaneId} disabled={disabled} onChange={e => onChange(e.target.value)}>
-        <option value="">{translate("-- Chọn Lane --")}</option>
+      <select id="lane-select" className="scan-select" aria-label={translate("Làn xe")} value={selectedLaneId} disabled={disabled} onChange={e => onChange(e.target.value)}>
+        <option value="">{translate("-- Chọn làn xe --")}</option>
         {active.map(lane => <option key={lane.id} value={lane.id}>{lane.name} - {lane.direction}</option>)}
       </select>
     </span>

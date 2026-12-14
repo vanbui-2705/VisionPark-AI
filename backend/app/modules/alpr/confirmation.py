@@ -75,24 +75,26 @@ def confirm_detection(
     if not 3 <= len(plate) <= 50:
         raise AppError(status_code=422, code="INVALID_PLATE", message="Invalid normalized plate.")
     if payload.check_in:
-        return CheckInService(DatabaseCheckInRepository(db), session=db).process_check_in(
+        old_plate = detection.confirmed_plate or detection.normalized_plate or detection.raw_plate
+        old_vtype = detection.vehicle_type
+        effective_vtype = (
+            payload.vehicle_type
+            or payload.confirmed_vehicle_type
+            or (
+                detection.vehicle_type
+                if getattr(detection, "vehicle_type", None) and detection.vehicle_type != "UNKNOWN"
+                else None
+            )
+            or "CAR"
+        )
+        response = CheckInService(DatabaseCheckInRepository(db), session=db).process_check_in(
             CheckInRequest(
                 lane_id=detection.lane_id,
                 license_plate=plate,
                 detection_id=detection.id,
                 source=payload.source,
                 override_reason=payload.override_reason,
-                vehicle_type=(
-                    payload.vehicle_type
-                    or payload.confirmed_vehicle_type
-                    or (
-                        detection.vehicle_type
-                        if getattr(detection, "vehicle_type", None)
-                        and detection.vehicle_type != "UNKNOWN"
-                        else None
-                    )
-                    or "CAR"
-                ),
+                vehicle_type=effective_vtype,
                 ticket_kind=payload.ticket_kind,
                 customer_class_id=payload.customer_class_id,
                 zone_id=payload.zone_id,
@@ -101,6 +103,17 @@ def confirm_detection(
             idempotency_key=idempotency_key,
             confirm_detection=True,
         )
+        if old_plate != plate or (
+            payload.confirmed_vehicle_type and payload.confirmed_vehicle_type != old_vtype
+        ):
+            save_hard_sample(
+                detection,
+                plate,
+                payload.confirmed_vehicle_type or effective_vtype,
+                operator,
+                payload.override_reason,
+            )
+        return response
     if detection.is_confirmed and detection.confirmed_plate == plate:
         return detection
     linked = db.scalar(
