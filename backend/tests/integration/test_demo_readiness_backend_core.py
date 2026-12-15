@@ -264,12 +264,12 @@ def test_improve_02_atomic_rollback_on_checkout_failure(client, db_session, monk
     )
 
 
-def test_build_02_free_checkout_syncs_invoice_ledger(client, db_session):
-    operator_headers = _login(client, "operator", "operator-test-password")
-    admin_headers = _login(client, "admin", "admin-test-password")
+def test_build_02_free_checkout_syncs_invoice_ledger(
+    client, db_session, operator_headers, default_building_admin_headers
+):
     in_lane_id, out_lane_id = _get_lanes(client, operator_headers)
 
-    # Free check-in and immediate checkout within free_minutes (0 VND)
+    # Free check-in and immediate checkout within free_minutes (0 VND) by building operator
     res_in = client.post(
         "/api/v1/parking/check-in",
         json={"lane_id": in_lane_id, "license_plate": "30A-604.04", "vehicle_type": "CAR"},
@@ -296,7 +296,7 @@ def test_build_02_free_checkout_syncs_invoice_ledger(client, db_session):
     today_str = datetime.now(UTC).date().isoformat()
     rebuild_res = client.post(
         f"/api/v1/m5/daily-stats/rebuild?building_id={DEFAULT_BUILDING_ID}&day={today_str}",
-        headers=admin_headers,
+        headers=default_building_admin_headers,
     )
     assert rebuild_res.status_code == 200, rebuild_res.text
     stat = rebuild_res.json()

@@ -39,10 +39,7 @@ DetectionReader = Annotated[
     User,
     Depends(require_roles(RoleName.BUILDING_ADMIN, RoleName.OPERATOR)),
 ]
-DetectionRunner = Annotated[
-    User,
-    Depends(require_roles(RoleName.OPERATOR, RoleName.SYSTEM_ADMIN)),
-]
+DetectionRunner = StationUser
 
 _DEFAULT_ALPR_FACTORY = get_alpr_service
 
@@ -164,13 +161,12 @@ async def create_detection(
 
         # P1-BE2-10: Mapping dữ liệu trước khi trả về
         raw_plate = result.raw_plate if isinstance(result.raw_plate, str) else result.plate_number
-        normalized = (
-            result.normalized_plate
-            if isinstance(result.normalized_plate, str)
-            else normalize_plate(raw_plate)
-            if raw_plate
-            else None
-        )
+        if isinstance(result.normalized_plate, str):
+            normalized = result.normalized_plate
+        elif isinstance(result.plate_number, str) and result.plate_number:
+            normalized = normalize_plate(result.plate_number)
+        else:
+            normalized = None
 
         bbox_list = list(result.bbox.as_tuple) if result.bbox else [0, 0, 0, 0]
         model_version = result.model_version if isinstance(result.model_version, str) else "unknown"

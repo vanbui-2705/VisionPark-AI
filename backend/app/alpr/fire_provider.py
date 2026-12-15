@@ -311,8 +311,8 @@ class FireSmokeDetectorRuntime:
             while history and (now - history[0].timestamp > window_sec):
                 history.popleft()
 
-            # Layer 2: Temporal debounce check (minimum frames in window)
-            if len(history) >= min_frames:
+            # Layer 2: Temporal debounce check — only emit when the current frame also matches
+            if matching and len(history) >= min_frames:
                 # Layer 4: Smoke persistence & expansion check
                 if event_type == "SMOKE":
                     oldest = history[0]

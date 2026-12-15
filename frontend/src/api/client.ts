@@ -43,10 +43,13 @@ export function setUnauthorizedHandler(fn: (() => void) | null): void {
 async function parseErrorBody(res: Response): Promise<{ message: string; code: string; details?: unknown; correlationId?: string }> {
   try {
     const data = (await res.json()) as Record<string, unknown>
+    const alprMsg = typeof data.alpr === 'object' && data.alpr !== null && 'message' in data.alpr
+      ? String((data.alpr as { message?: unknown }).message ?? '')
+      : ''
     return {
-      message: (data.message as string) || (data.detail as string) || res.statusText,
+      message: (data.message as string) || (data.detail as string) || alprMsg || res.statusText,
       code: (data.code as string) || String(res.status),
-      details: data.details ?? data.detail,
+      details: data.details ?? data.detail ?? (Object.keys(data).length ? data : undefined),
       correlationId: data.correlation_id as string | undefined,
     }
   } catch {

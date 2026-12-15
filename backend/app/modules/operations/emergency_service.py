@@ -50,12 +50,15 @@ class EmergencyService:
         - Ghi nhận đầy đủ lifecycle_events (BARRIER_OPENED_OUT, COMPLETED).
         - Giảm bộ đếm xe đỗ nguyên tử (CounterService.decrement_atomic).
         """
-        # Kiểm tra thẩm quyền thao tác: Accountant không được phép vận hành thiết bị
-        if operator.role.name == RoleName.ACCOUNTANT:
+        # Chỉ nhân sự vận hành trong tòa nhà (OPERATOR / BUILDING_ADMIN) được mở cổng khẩn cấp
+        if operator.role.name not in {RoleName.OPERATOR, RoleName.BUILDING_ADMIN}:
             raise AppError(
                 status_code=403,
                 code="FORBIDDEN",
-                message="Accountant is not authorized to operate emergency exit lanes.",
+                message=(
+                    "Only building operators and building administrators "
+                    "can operate emergency exit lanes."
+                ),
             )
 
         lane = self.db.get(Lane, lane_id)
@@ -77,6 +80,12 @@ class EmergencyService:
         tx: ParkingTransaction | None = None
         if request.session_id:
             tx = self.db.get(ParkingTransaction, request.session_id)
+            if tx is not None and lane.building_id and tx.building_id != lane.building_id:
+                raise AppError(
+                    status_code=403,
+                    code="BUILDING_ACCESS_DENIED",
+                    message="Session does not belong to this lane's building.",
+                )
         elif request.license_plate:
             norm = normalize_plate(request.license_plate)
             stmt = select(ParkingTransaction).where(
@@ -195,6 +204,7 @@ class EmergencyService:
                 "emergency": True,
                 "note": request.note,
             },
+            building_id=lane.building_id,
         )
 
         self.db.commit()

@@ -10,7 +10,7 @@ from sqlalchemy.orm import Session
 from app.core.errors import AppError
 from app.core.security import hash_password
 from app.database.session import get_db
-from app.modules.audit_logs.models import AuditLog
+from app.modules.audit_logs.service import log_action
 from app.modules.auth.dependencies import CurrentUser, require_roles
 from app.modules.buildings.models import Building, ParkingLot, UserBuilding
 from app.modules.buildings.schemas import (
@@ -81,27 +81,25 @@ def provision_building(
         db.add(UserBuilding(user_id=admin.id, building_id=building.id))
         public_building = BuildingPublic.model_validate(building)
         public_admin = to_public_user(admin, building_id=building.id)
-        db.add_all(
-            [
-                AuditLog(
-                    building_id=building.id,
-                    user_id=actor.id,
-                    action="CREATE_BUILDING",
-                    entity_type="Building",
-                    entity_id=str(building.id),
-                    old_value=None,
-                    new_value=public_building.model_dump(mode="json"),
-                ),
-                AuditLog(
-                    building_id=building.id,
-                    user_id=actor.id,
-                    action="CREATE_USER",
-                    entity_type="User",
-                    entity_id=str(admin.id),
-                    old_value=None,
-                    new_value=public_admin.model_dump(mode="json"),
-                ),
-            ]
+        log_action(
+            db,
+            actor.id,
+            "CREATE_BUILDING",
+            "Building",
+            str(building.id),
+            None,
+            public_building.model_dump(mode="json"),
+            building_id=building.id,
+        )
+        log_action(
+            db,
+            actor.id,
+            "CREATE_USER",
+            "User",
+            str(admin.id),
+            None,
+            public_admin.model_dump(mode="json"),
+            building_id=building.id,
         )
         db.commit()
     except IntegrityError as exc:
@@ -126,16 +124,15 @@ def create_building(payload: BuildingCreate, db: Db, actor: SystemAdmin):
         db.add(
             ParkingLot(building_id=row.id, settings=default_settings(row).model_dump(mode="json"))
         )
-        db.add(
-            AuditLog(
-                building_id=row.id,
-                user_id=actor.id,
-                action="CREATE_BUILDING",
-                entity_type="Building",
-                entity_id=str(row.id),
-                old_value=None,
-                new_value=BuildingPublic.model_validate(row).model_dump(mode="json"),
-            )
+        log_action(
+            db=db,
+            user_id=actor.id,
+            action="CREATE_BUILDING",
+            entity_type="Building",
+            entity_id=str(row.id),
+            old_value=None,
+            new_value=BuildingPublic.model_validate(row).model_dump(mode="json"),
+            building_id=row.id,
         )
         db.commit()
     except IntegrityError as exc:
@@ -153,16 +150,15 @@ def set_building_state(building_id: UUID, payload: BuildingState, db: Db, actor:
         raise AppError(status_code=404, code="NOT_FOUND", message="Building not found.")
     before = BuildingPublic.model_validate(row).model_dump(mode="json")
     row.is_active = payload.is_active
-    db.add(
-        AuditLog(
-            building_id=row.id,
-            user_id=actor.id,
-            action="UPDATE_BUILDING",
-            entity_type="Building",
-            entity_id=str(row.id),
-            old_value=before,
-            new_value=BuildingPublic.model_validate(row).model_dump(mode="json"),
-        )
+    log_action(
+        db=db,
+        user_id=actor.id,
+        action="UPDATE_BUILDING",
+        entity_type="Building",
+        entity_id=str(row.id),
+        old_value=before,
+        new_value=BuildingPublic.model_validate(row).model_dump(mode="json"),
+        building_id=row.id,
     )
     db.commit()
     return row

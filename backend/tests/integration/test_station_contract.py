@@ -12,7 +12,9 @@ from app.modules.checkin.lifecycle_models import LifecycleEvent
 from app.modules.checkin.models import ParkingTransaction
 
 
-def test_preview_final_confirm_and_retry(client, db_session, operator_headers, admin_token):
+def test_preview_final_confirm_and_retry(
+    client, db_session, operator_headers, default_building_admin_headers, admin_token
+):
     lanes = client.get("/api/v1/lanes/active", headers=operator_headers)
     assert lanes.status_code == 200
     lane = next(row for row in lanes.json() if row["direction"] == "IN")
@@ -102,9 +104,16 @@ def test_preview_final_confirm_and_retry(client, db_session, operator_headers, a
     ]
     assert timeline_response.json()["check_in_image_url"] == transaction["image_url"]
 
-    audit = client.get(
+    sys_audit = client.get(
         f"/api/v1/audit-logs/?paginated=true&resource_id={transaction_id}",
         headers={"Authorization": f"Bearer {admin_token}"},
+    )
+    assert sys_audit.status_code == 200
+    assert sys_audit.json()["total"] == 0
+
+    audit = client.get(
+        f"/api/v1/audit-logs/?paginated=true&resource_id={transaction_id}",
+        headers=default_building_admin_headers,
     )
     assert audit.status_code == 200
     assert audit.json()["total"] == 1

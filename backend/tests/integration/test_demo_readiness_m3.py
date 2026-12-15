@@ -68,7 +68,7 @@ def test_demo_01_rejects_unknown_payment_method(client, db_session, operator_hea
 
 
 def test_demo_02_record_payment_validates_amount_and_override_role(
-    client, db_session, operator_headers, admin_token
+    client, db_session, operator_headers, default_building_admin_headers
 ):
     """DEMO-02 / IMPROVE-01: Kiểm tra thu thiếu, thu thừa và phân quyền override."""
     in_lane = _get_lane(db_session, LaneDirection.IN)
@@ -132,8 +132,7 @@ def test_demo_02_record_payment_validates_amount_and_override_role(
     assert op_override.status_code == 403
     assert op_override.json()["code"] == "OVERRIDE_FORBIDDEN"
 
-    # 4. Admin thực hiện OVERRIDE có lý do -> 200 OK, Invoice WAIVED
-    admin_headers = {"Authorization": f"Bearer {admin_token}"}
+    # 4. Building Admin thực hiện OVERRIDE có lý do -> 200 OK, Invoice WAIVED
     admin_override = client.post(
         f"/api/v1/parking/sessions/{tx_id}/payments",
         json={
@@ -141,7 +140,7 @@ def test_demo_02_record_payment_validates_amount_and_override_role(
             "amount": 0,
             "override_reason": "Ban quản lý duyệt miễn phí sự kiện",
         },
-        headers=admin_headers,
+        headers=default_building_admin_headers,
     )
     assert admin_override.status_code == 200
     body = admin_override.json()
@@ -239,7 +238,7 @@ def test_build_01_checkout_idempotency_replay_and_payload_conflict(
 
 
 def test_build_02_and_build_07_e2e_cash_checkout_ledger_counter_m5_and_audit(
-    client, db_session, operator_headers, admin_token
+    client, db_session, operator_headers, default_building_admin_headers
 ):
     """
     BUILD-02, BUILD-07, DEMO-03, DEMO-04, DEMO-12:
@@ -250,7 +249,7 @@ def test_build_02_and_build_07_e2e_cash_checkout_ledger_counter_m5_and_audit(
     in_lane = _get_lane(db_session, LaneDirection.IN)
     out_lane = _get_lane(db_session, LaneDirection.OUT)
     plate = "30K-888.66"
-    admin_headers = {"Authorization": f"Bearer {admin_token}"}
+    admin_headers = default_building_admin_headers
 
     # 1. Check-in
     checkin_res = client.post(

@@ -27,7 +27,6 @@ LifecycleViewer = Annotated[
             RoleName.BUILDING_ADMIN,
             RoleName.OPERATOR,
             RoleName.ACCOUNTANT,
-            RoleName.SYSTEM_ADMIN,
         )
     ),
 ]
@@ -45,6 +44,7 @@ def list_sessions(
     ticket_kind: str | None = None,
     status: str | None = None,
     lane_id: UUID | None = None,
+    operator_id: UUID | None = None,
     has_exception: bool | None = None,
     building_id: UUID | None = None,
     page: int = Query(default=1, ge=1),
@@ -60,6 +60,7 @@ def list_sessions(
         ticket_kind=ticket_kind,
         status=status,
         lane_id=lane_id,
+        operator_id=operator_id,
         has_exception=has_exception,
         page=page,
         page_size=page_size,
@@ -81,6 +82,7 @@ def export_sessions_csv(
     ticket_kind: str | None = None,
     status: str | None = None,
     lane_id: UUID | None = None,
+    operator_id: UUID | None = None,
     has_exception: bool | None = None,
     building_id: UUID | None = None,
 ) -> Response:
@@ -94,6 +96,7 @@ def export_sessions_csv(
         ticket_kind=ticket_kind,
         status=status,
         lane_id=lane_id,
+        operator_id=operator_id,
         has_exception=has_exception,
         page=1,
         page_size=5000,

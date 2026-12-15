@@ -153,4 +153,19 @@ describe('LaneListPage', () => {
     await waitFor(() => expect(spy).toHaveBeenCalledWith('POST'))
     expect(spy).not.toHaveBeenCalledWith('DELETE')
   })
+
+  it('binds edit dialog lane name label directly to visible input without duplicate id collision', async () => {
+    mockFetch((u) => {
+      if (u.includes('/auth/me')) return j(ADMIN)
+      if (u.includes('/lanes')) return j([{ id: '1', name: 'LANE_IN_01', direction: 'IN', is_active: true }])
+      return j({})
+    })
+    renderLanes()
+    expect(await screen.findByText('LANE_IN_01')).toBeInTheDocument()
+    const user = userEvent.setup()
+    await user.click(screen.getByRole('button', { name: /^Sửa$/i }))
+    const nameInputs = screen.getAllByLabelText(/Tên làn/i)
+    expect(nameInputs).toHaveLength(1)
+    expect(nameInputs[0]).toHaveValue('LANE_IN_01')
+  })
 })

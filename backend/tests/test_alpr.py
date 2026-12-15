@@ -97,7 +97,12 @@ class TestALPREndpoint:
     """Test cases cho ALPR detection endpoint."""
 
     def test_create_detection_success(
-        self, client: TestClient, valid_image_file, mock_alpr_service, monkeypatch, admin_token: str
+        self,
+        client: TestClient,
+        valid_image_file,
+        mock_alpr_service,
+        monkeypatch,
+        operator_headers: dict[str, str],
     ):
         """Test POST /alpr/detections thành công."""
         monkeypatch.setattr("app.api.v1.endpoints.alpr.get_alpr_service", lambda: mock_alpr_service)
@@ -105,8 +110,9 @@ class TestALPREndpoint:
         files = {"image": valid_image_file}
         data = {"lane_id": "LANE_IN_01"}
 
-        headers = {"Authorization": f"Bearer {admin_token}"}
-        response = client.post("/api/v1/alpr/detections", files=files, data=data, headers=headers)
+        response = client.post(
+            "/api/v1/alpr/detections", files=files, data=data, headers=operator_headers
+        )
 
         assert response.status_code == 200
         body = response.json()
@@ -117,18 +123,19 @@ class TestALPREndpoint:
         assert body["bbox"] == [100, 200, 400, 300]
 
     def test_create_detection_missing_lane_id(
-        self, client: TestClient, valid_image_file, admin_token: str
+        self, client: TestClient, valid_image_file, operator_headers: dict[str, str]
     ):
         """Test thiếu lane_id sẽ trả về 422."""
         files = {"image": valid_image_file}
         data = {}
 
-        headers = {"Authorization": f"Bearer {admin_token}"}
-        response = client.post("/api/v1/alpr/detections", files=files, data=data, headers=headers)
+        response = client.post(
+            "/api/v1/alpr/detections", files=files, data=data, headers=operator_headers
+        )
         assert response.status_code == 422
 
     def test_create_detection_invalid_format(
-        self, client: TestClient, monkeypatch, admin_token: str
+        self, client: TestClient, monkeypatch, operator_headers: dict[str, str]
     ):
         """Test upload file không phải ảnh."""
         mock_service = MagicMock()
@@ -137,11 +144,14 @@ class TestALPREndpoint:
         files = {"image": ("test.txt", b"not an image", "text/plain")}
         data = {"lane_id": "LANE_IN_01"}
 
-        headers = {"Authorization": f"Bearer {admin_token}"}
-        response = client.post("/api/v1/alpr/detections", files=files, data=data, headers=headers)
+        response = client.post(
+            "/api/v1/alpr/detections", files=files, data=data, headers=operator_headers
+        )
         assert response.status_code == 422
 
-    def test_create_detection_hung_file(self, client: TestClient, monkeypatch, admin_token: str):
+    def test_create_detection_hung_file(
+        self, client: TestClient, monkeypatch, operator_headers: dict[str, str]
+    ):
         """Test upload file hỏng (không decode được bằng OpenCV)."""
         mock_service = MagicMock()
         monkeypatch.setattr("app.api.v1.endpoints.alpr.get_alpr_service", lambda: mock_service)
@@ -149,11 +159,14 @@ class TestALPREndpoint:
         files = {"image": ("corrupt.jpg", b"\x00\x01\x02\x03", "image/jpeg")}
         data = {"lane_id": "LANE_IN_01"}
 
-        headers = {"Authorization": f"Bearer {admin_token}"}
-        response = client.post("/api/v1/alpr/detections", files=files, data=data, headers=headers)
+        response = client.post(
+            "/api/v1/alpr/detections", files=files, data=data, headers=operator_headers
+        )
         assert response.status_code == 422
 
-    def test_create_detection_large_file(self, client: TestClient, monkeypatch, admin_token: str):
+    def test_create_detection_large_file(
+        self, client: TestClient, monkeypatch, operator_headers: dict[str, str]
+    ):
         """Test upload file vượt quá 5MB."""
         mock_service = MagicMock()
         monkeypatch.setattr("app.api.v1.endpoints.alpr.get_alpr_service", lambda: mock_service)
@@ -162,12 +175,13 @@ class TestALPREndpoint:
         files = {"image": ("large.jpg", large_bytes, "image/jpeg")}
         data = {"lane_id": "LANE_IN_01"}
 
-        headers = {"Authorization": f"Bearer {admin_token}"}
-        response = client.post("/api/v1/alpr/detections", files=files, data=data, headers=headers)
+        response = client.post(
+            "/api/v1/alpr/detections", files=files, data=data, headers=operator_headers
+        )
         assert response.status_code == 422
 
     def test_create_detection_inactive_lane(
-        self, client: TestClient, valid_image_file, monkeypatch, admin_token: str
+        self, client: TestClient, valid_image_file, monkeypatch, operator_headers: dict[str, str]
     ):
         """Test gửi ảnh cho lane không tồn tại."""
 
@@ -181,12 +195,13 @@ class TestALPREndpoint:
         files = {"image": valid_image_file}
         data = {"lane_id": "NONEXISTENT_LANE"}
 
-        headers = {"Authorization": f"Bearer {admin_token}"}
-        response = client.post("/api/v1/alpr/detections", files=files, data=data, headers=headers)
+        response = client.post(
+            "/api/v1/alpr/detections", files=files, data=data, headers=operator_headers
+        )
         assert response.status_code == 404
 
     def test_create_detection_ai_timeout(
-        self, client: TestClient, valid_image_file, monkeypatch, admin_token: str
+        self, client: TestClient, valid_image_file, monkeypatch, operator_headers: dict[str, str]
     ):
         """Test khi AI runtime timeout."""
         mock_service = MagicMock()
@@ -197,8 +212,9 @@ class TestALPREndpoint:
         files = {"image": valid_image_file}
         data = {"lane_id": "LANE_IN_01"}
 
-        headers = {"Authorization": f"Bearer {admin_token}"}
-        response = client.post("/api/v1/alpr/detections", files=files, data=data, headers=headers)
+        response = client.post(
+            "/api/v1/alpr/detections", files=files, data=data, headers=operator_headers
+        )
         assert response.status_code == 503
 
     def test_fire_detection_demo_mode_uses_single_frame_debounce(

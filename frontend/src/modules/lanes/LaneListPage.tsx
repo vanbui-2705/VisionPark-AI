@@ -117,15 +117,17 @@ export function LaneListPage() {
       )}
 
       <Dialog open={openCreate} onClose={() => setOpenCreate(false)} title={translate("Tạo làn")}>
-        <LaneForm
-          onCancel={() => setOpenCreate(false)}
-          onSubmit={async (payload) => {
-            await createLane(payload)
-            setOpenCreate(false)
-            setFeedback(translate("Tạo làn thành công."))
-            setTimeout(() => setFeedback(null), 3000)
-          }}
-        />
+        {openCreate ? (
+          <LaneForm
+            onCancel={() => setOpenCreate(false)}
+            onSubmit={async (payload) => {
+              await createLane(payload)
+              setOpenCreate(false)
+              setFeedback(translate("Tạo làn thành công."))
+              setTimeout(() => setFeedback(null), 3000)
+            }}
+          />
+        ) : null}
       </Dialog>
 
       {editing ? (

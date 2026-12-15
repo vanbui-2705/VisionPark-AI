@@ -41,7 +41,9 @@ class CheckInRepository(ABC):
     ) -> ParkingTransaction | None:
         raise NotImplementedError
 
-    def get_active_by_ticket_code(self, ticket_code: str) -> ParkingTransaction | None:
+    def get_active_by_ticket_code(
+        self, ticket_code: str, building_id: UUID | None = None
+    ) -> ParkingTransaction | None:
         return None
 
     # ------------------------------------------------------------------
@@ -177,7 +179,9 @@ class DatabaseCheckInRepository(CheckInRepository):
         )
         return self.session.scalar(stmt)
 
-    def get_active_by_ticket_code(self, ticket_code: str) -> ParkingTransaction | None:
+    def get_active_by_ticket_code(
+        self, ticket_code: str, building_id: UUID | None = None
+    ) -> ParkingTransaction | None:
         stmt = (
             select(ParkingTransaction)
             .options(
@@ -196,6 +200,8 @@ class DatabaseCheckInRepository(CheckInRepository):
                 ),
             )
         )
+        if building_id is not None:
+            stmt = stmt.where(ParkingTransaction.building_id == building_id)
         return self.session.scalar(stmt)
 
     # ------------------------------------------------------------------
@@ -225,10 +231,11 @@ class DatabaseCheckInRepository(CheckInRepository):
             .where(
                 ParkingTransaction.normalized_plate == normalized_plate,
                 ParkingTransaction.status.in_(self._CHECKOUT_ELIGIBLE),
-                ParkingTransaction.building_id == building_id,
             )
             .order_by(ParkingTransaction.check_in_time.asc())
         )
+        if building_id is not None:
+            stmt = stmt.where(ParkingTransaction.building_id == building_id)
         if for_update:
             stmt = stmt.with_for_update(of=ParkingTransaction)
         return list(self.session.scalars(stmt).all())
@@ -250,10 +257,11 @@ class DatabaseCheckInRepository(CheckInRepository):
             .where(
                 ParkingTransaction.ticket_code == ticket_code,
                 ParkingTransaction.status.in_(self._CHECKOUT_ELIGIBLE),
-                ParkingTransaction.building_id == building_id,
             )
             .order_by(ParkingTransaction.check_in_time.asc())
         )
+        if building_id is not None:
+            stmt = stmt.where(ParkingTransaction.building_id == building_id)
         if for_update:
             stmt = stmt.with_for_update(of=ParkingTransaction)
         return list(self.session.scalars(stmt).all())

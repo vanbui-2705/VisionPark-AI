@@ -238,6 +238,40 @@ describe('Station OUT flow', () => {
     expect(requireImage).toHaveBeenCalledOnce()
   })
 
+  it('allows attaching an exit image directly inside ExitSummary to unlock manual checkout', async () => {
+    const updatedSession: ExitSession = {
+      ...session,
+      license_plate: null,
+      ticket_code: 'BIKE-001',
+      is_lost_ticket: true,
+      exit_image_url: '/api/v1/alpr/media/manual-exit.jpg',
+    }
+    const fetch = vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(response(updatedSession))
+    const onAttach = vi.fn().mockResolvedValue('/api/v1/alpr/media/manual-exit.jpg')
+    const onUpdated = vi.fn()
+    render(
+      <ExitSummary
+        session={{ ...updatedSession, exit_image_url: null }}
+        {...summaryProps}
+        onAttachExitImage={onAttach}
+        onSessionUpdated={onUpdated}
+      />,
+    )
+    expect(screen.getByRole('button', { name: /Xác nhận thu tiền/ })).toBeDisabled()
+    const file = new File(['jpeg'], 'exit-bike.jpg', { type: 'image/jpeg' })
+    fireEvent.change(screen.getByLabelText('Tải ảnh xe ra trực tiếp'), { target: { files: [file] } })
+    await waitFor(() => expect(onAttach).toHaveBeenCalledWith(file))
+    await waitFor(() => expect(screen.getByRole('button', { name: /Xác nhận thu tiền/ })).toBeEnabled())
+    expect(onUpdated).toHaveBeenCalledWith(expect.objectContaining({ exit_image_url: '/api/v1/alpr/media/manual-exit.jpg' }))
+    const previewBody = JSON.parse(String(fetch.mock.calls[0][1]?.body))
+    expect(previewBody).toMatchObject({
+      exit_lane_id: 'out',
+      session_id: 'parked',
+      exit_image_url: '/api/v1/alpr/media/manual-exit.jpg',
+      is_lost_ticket: true,
+    })
+  })
+
   it('requires an audited reason when the detected vehicle type does not match', () => {
     render(<ExitSummary session={{ ...session, vehicle_type_mismatch: true }} {...summaryProps} />)
     expect(screen.getByRole('alert')).toHaveTextContent('Loại xe không khớp')

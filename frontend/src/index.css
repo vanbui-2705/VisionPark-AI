@@ -93,7 +93,7 @@ p { margin: 0 0 8px; }
 .admin-sidebar nav a { color: #d1d5db; text-decoration: none; padding: 6px 8px; border-radius: 6px; display: flex; gap: 8px; align-items: center; font-size: 14px; }
 .admin-sidebar nav a.active { background: #374151; color: #fff; }
 .admin-sidebar .sidebar-group { font-size: 11px; letter-spacing: 0.06em; color: #9ca3af; margin-top: 10px; padding: 4px 8px; }
-.admin-sidebar .sidebar-footer { margin-top: auto; border-top: 1px solid #374151; padding-top: 12px; }
+.admin-sidebar .sidebar-footer { margin-top: auto; border-top: 1px solid #374151; padding-top: 12px; display: flex; flex-direction: column; gap: 6px; }
 .admin-sidebar.collapsed { width: 64px; }
 .admin-main-wrap { flex: 1; display: flex; flex-direction: column; min-width: 0; }
 .app-header { display: flex; justify-content: space-between; align-items: center; padding: 10px 16px; border-bottom: 1px solid var(--border); background: var(--surface); gap: 12px; }
@@ -1165,7 +1165,8 @@ body { background: radial-gradient(circle at top left, rgba(37,99,235,0.08), tra
 .station-exit-critical .station-exit-amount { font-size: 22px; }
 .station-checkout-instruction { margin: 0 0 12px; color: #41454d; font-size: 13px; line-height: 1.5; }
 .station-action-alert { display: block; margin: 10px 0 0; line-height: 1.5; }
-.station-action-alert .btn { width: 100%; margin-top: 10px; background: #fff; }
+.station-action-alert .btn { width: 100%; margin-top: 10px; background: #fff; color: #1f2937; }
+.station-action-alert .btn-primary { background: linear-gradient(135deg, #111827, #1e293b); color: #fff; border-color: transparent; }
 .station-preview-message { margin: 10px 0 0; color: #41454d; font-size: 13px; }
 .station-checkout-actions { position: relative; margin: 14px 0; }
 .station-checkout-actions .btn-primary { min-height: 44px; flex: 1 1 100%; }

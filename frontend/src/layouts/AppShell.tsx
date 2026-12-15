@@ -189,7 +189,7 @@ function Sidebar({
       <nav>
         {group(translate("TỔNG QUAN"), visible.filter((x) => ['/admin/dashboard', '/admin/m5'].includes(x.to)))}
         {group(translate("VẬN HÀNH"), visible.filter((x) => ['/station/scan', '/detections', '/parking'].includes(x.to)))}
-        {group(translate("QUẢN LÝ"), visible.filter((x) => ['/admin/lanes', '/admin/users', '/admin/roles', '/admin/permissions'].includes(x.to)))}
+        {group(translate("QUẢN LÝ"), visible.filter((x) => ['/admin/buildings', '/admin/lanes', '/admin/users', '/admin/roles', '/admin/permissions'].includes(x.to)))}
         {group(translate("AI & HỆ THỐNG"), visible.filter((x) => ['/admin/alpr', '/admin/audit-logs', '/admin/errors', '/admin/system'].includes(x.to)))}
         {group(translate("TÀI KHOẢN"), visible.filter((x) => ['/profile', '/settings', '/help'].includes(x.to)))}
         {group('DEVELOPER', visible.filter((x) => x.to === '/docs'))}
@@ -313,8 +313,9 @@ export function AppShell() {
                     type="button"
                     onClick={() => {
                       setMenuOpen(false)
+                      sessionStorage.setItem('vp.manualLogout', '1')
                       logout()
-                      nav('/login')
+                      nav('/login', { replace: true })
                     }}
                   >{translate("Đăng xuất")}</button>
                 </div>

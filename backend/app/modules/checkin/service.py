@@ -97,11 +97,7 @@ class CheckInService:
             if lane and isinstance(getattr(lane, "building_id", None), UUID)
             else None
         )
-        if (
-            lane is not None
-            and operator.role.name != "SYSTEM_ADMIN"
-            and operator_building_id != lane_building_id
-        ):
+        if lane is not None and operator_building_id != lane_building_id:
             raise AppError(
                 status_code=404,
                 code="LANE_NOT_FOUND",
@@ -230,6 +226,11 @@ class CheckInService:
         if normalized_plate:
             duplicate = self.repo.get_active_by_plate(normalized_plate, lane_building_id)
             if duplicate:
+                existing_after_wait = self.repo.get_by_idempotency_key(key)
+                if existing_after_wait is not None:
+                    return self._replay(
+                        existing_after_wait, request, operator, fingerprint, normalized_plate
+                    )
                 raise AppError(
                     status_code=409,
                     code="PLATE_ALREADY_PARKED",
@@ -238,7 +239,7 @@ class CheckInService:
                 )
 
         if ticket_code:
-            duplicate_ticket = self.repo.get_active_by_ticket_code(ticket_code)
+            duplicate_ticket = self.repo.get_active_by_ticket_code(ticket_code, lane_building_id)
             if duplicate_ticket:
                 raise AppError(
                     status_code=409,
@@ -504,7 +505,9 @@ class CheckInService:
                         details={"transaction_id": str(duplicate.id)},
                     ) from exc
             if ticket_code:
-                duplicate_ticket = self.repo.get_active_by_ticket_code(ticket_code)
+                duplicate_ticket = self.repo.get_active_by_ticket_code(
+                    ticket_code, lane_building_id
+                )
                 if duplicate_ticket:
                     raise AppError(
                         status_code=409,

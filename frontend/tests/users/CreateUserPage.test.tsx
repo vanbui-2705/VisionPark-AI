@@ -50,7 +50,12 @@ it.each([
 ])('offers the account types managed by $actor', async ({ actor, roles, needsBuilding }) => {
   auth.role = actor
   const fetchMock = vi.spyOn(globalThis, 'fetch').mockResolvedValue(
-    new Response(JSON.stringify([{ id: 'building-1', name: 'Building One' }])),
+    new Response(
+      JSON.stringify([
+        { id: 'building-1', name: 'Building One', is_active: true },
+        { id: 'building-locked', name: 'Locked Building', is_active: false },
+      ]),
+    ),
   )
 
   render(<MemoryRouter><CreateUserPage /></MemoryRouter>)
@@ -60,6 +65,7 @@ it.each([
   expect(within(role).getAllByRole<HTMLOptionElement>('option').map(option => option.value)).toEqual(roles)
   if (needsBuilding) {
     expect(await screen.findByRole('option', { name: 'Building One' })).toBeInTheDocument()
+    expect(screen.queryByRole('option', { name: 'Locked Building' })).not.toBeInTheDocument()
   } else {
     expect(screen.queryByLabelText('Tòa nhà')).not.toBeInTheDocument()
     expect(fetchMock).not.toHaveBeenCalled()

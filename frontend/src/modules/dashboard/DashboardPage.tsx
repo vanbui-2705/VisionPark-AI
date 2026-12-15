@@ -266,6 +266,16 @@ function BuildingDashboardPage() {
                 <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 21V7l8-4 8 4v14" /><path d="M2 21h20M8 10h2M14 10h2M8 14h2M14 14h2M10 21v-3h4v3" /></svg>
                 {translate(mayReadOperationsReport ? "Báo cáo vận hành" : "Báo cáo doanh thu")}
               </Link>
+            ) : mayManageBuildings ? (
+              <Link to="/admin/buildings" className="btn btn-primary hero-btn">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 21V7l8-4 8 4v14" /><path d="M2 21h20M8 10h2M14 10h2M8 14h2M14 14h2M10 21v-3h4v3" /></svg>
+                {translate("Quản lý tòa nhà")}
+              </Link>
+            ) : mayManageUsers ? (
+              <Link to="/admin/users" className="btn btn-primary hero-btn">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8" r="4" /><path d="M5 20a7 7 0 0 1 14 0" /></svg>
+                {translate("Người dùng")}
+              </Link>
             ) : null}
             {mayReadFinanceReport && mayReadTransactions && !mayReadOperationalTransactions && (
               <Link to="/admin/m5" className="btn hero-secondary hero-btn">{translate("Báo cáo doanh thu")}</Link>
@@ -598,7 +608,6 @@ function BuildingDashboardPage() {
             </div>
           </article>
         )}
-
         {mayReadFinanceReport && (
           <article className="stat-card stat-card-v2 stat-card-v2--revenue">
             <div className="stat-card-top">

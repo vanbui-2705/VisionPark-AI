@@ -24,8 +24,17 @@ VALID_OPEN_REASONS = {
     BarrierTriggerReason.NORMAL,
     BarrierTriggerReason.OVERRIDE,
     BarrierTriggerReason.EMERGENCY,
-    BarrierTriggerReason.PAYMENT_RECEIVED,
 }
+BARRIER_OPERATOR_ROLES = frozenset({RoleName.OPERATOR, RoleName.BUILDING_ADMIN})
+
+
+def _require_barrier_operator(operator: User) -> None:
+    if operator.role.name not in BARRIER_OPERATOR_ROLES:
+        raise AppError(
+            status_code=403,
+            code="FORBIDDEN",
+            message="Only building operators and building administrators can operate barriers.",
+        )
 
 
 def record_barrier_event(
@@ -72,6 +81,7 @@ def record_barrier_event(
                 "barrier_id": barrier_id,
                 "session_id": str(session_id) if session_id else None,
             },
+            building_id=building_id,
         )
     return event
 
@@ -119,12 +129,7 @@ class BarrierService:
                 ),
             )
 
-        if operator.role.name == RoleName.ACCOUNTANT:
-            raise AppError(
-                status_code=403,
-                code="FORBIDDEN",
-                message="Accountant is not authorized to operate barriers.",
-            )
+        _require_barrier_operator(operator)
 
         if request.trigger_reason == BarrierTriggerReason.OVERRIDE:
             if not has_permission(operator, "override_barrier"):
@@ -150,6 +155,12 @@ class BarrierService:
                     status_code=404,
                     code="SESSION_NOT_FOUND",
                     message=f"Parking transaction {request.session_id} not found.",
+                )
+            if lane.building_id and tx.building_id != lane.building_id:
+                raise AppError(
+                    status_code=403,
+                    code="BUILDING_ACCESS_DENIED",
+                    message="Parking transaction does not belong to this lane's building.",
                 )
             event_type = (
                 LifecycleEventType.BARRIER_OPENED_IN
@@ -190,6 +201,27 @@ class BarrierService:
             timeout_seconds=request.timeout_seconds,
             details=details,
         )
+        if request.trigger_reason != BarrierTriggerReason.OVERRIDE:
+            log_action(
+                db=self.session,
+                user_id=operator.id,
+                action=(
+                    "BARRIER_EMERGENCY_OPEN"
+                    if request.trigger_reason == BarrierTriggerReason.EMERGENCY
+                    else "BARRIER_MANUAL_OPEN"
+                ),
+                entity_type="BarrierEvent",
+                entity_id=str(event.id),
+                new_value={
+                    "lane_id": str(lane.id),
+                    "action": BarrierAction.OPEN,
+                    "trigger_reason": request.trigger_reason,
+                    "status": BarrierStatus.OPEN,
+                    "barrier_id": lane.barrier_id,
+                    "session_id": str(request.session_id) if request.session_id else None,
+                },
+                building_id=lane.building_id,
+            )
         self.session.commit()
         return event
 
@@ -221,12 +253,7 @@ class BarrierService:
                 message=f"Lane {lane_id} is inactive.",
             )
 
-        if operator.role.name == RoleName.ACCOUNTANT:
-            raise AppError(
-                status_code=403,
-                code="FORBIDDEN",
-                message="Accountant is not authorized to operate barriers.",
-            )
+        _require_barrier_operator(operator)
 
         session_id_to_record = req.session_id
         if not session_id_to_record:
@@ -253,6 +280,12 @@ class BarrierService:
         if session_id_to_record:
             tx = self.session.get(ParkingTransaction, session_id_to_record)
             if tx:
+                if lane.building_id and tx.building_id != lane.building_id:
+                    raise AppError(
+                        status_code=403,
+                        code="BUILDING_ACCESS_DENIED",
+                        message="Parking transaction does not belong to this lane's building.",
+                    )
                 event_type = (
                     LifecycleEventType.BARRIER_OPENED_IN
                     if lane.direction == LaneDirection.IN
@@ -295,6 +328,22 @@ class BarrierService:
             timeout_seconds=req.timeout_seconds,
             details=details,
         )
+        log_action(
+            db=self.session,
+            user_id=operator.id,
+            action="BARRIER_EMERGENCY_OPEN",
+            entity_type="BarrierEvent",
+            entity_id=str(event.id),
+            new_value={
+                "lane_id": str(lane.id),
+                "action": BarrierAction.OPEN,
+                "trigger_reason": BarrierTriggerReason.EMERGENCY,
+                "reason": req.reason,
+                "note": req.note,
+                "session_id": str(session_id_to_record) if session_id_to_record else None,
+            },
+            building_id=lane.building_id,
+        )
         self.session.commit()
         return event
 
@@ -319,12 +368,7 @@ class BarrierService:
                 message=f"Lane {lane_id} not found.",
             )
 
-        if operator.role.name == RoleName.ACCOUNTANT:
-            raise AppError(
-                status_code=403,
-                code="FORBIDDEN",
-                message="Accountant is not authorized to operate barriers.",
-            )
+        _require_barrier_operator(operator)
 
         is_timeout = request.reason in {
             BarrierTriggerReason.TIMEOUT_AUTO_CLOSE,

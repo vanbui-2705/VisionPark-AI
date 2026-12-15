@@ -1,6 +1,7 @@
 import { t as translate } from "../../lib/i18n"
 import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
+import { ApiError } from '../../api/errors.ts'
 import { healthApi } from '../../api/healthApi.ts'
 import { can } from '../../lib/permissions.ts'
 import { useAuth } from '../auth/AuthContext.tsx'
@@ -12,11 +13,32 @@ import { Spinner } from '../../components/ui/Spinner.tsx'
 export function AlprPage() {
   const { user } = useAuth()
   const [data, setData] = useState<unknown>(null)
+  const [degradedWarning, setDegradedWarning] = useState<string | null>(null)
   const [err, setErr] = useState<string | null>(null)
   const [loading, setLoading] = useState(true)
 
   useEffect(() => {
-    healthApi.ready().then(setData).catch((e) => setErr(e instanceof Error ? e.message : translate("Không tải được ALPR status"))).finally(() => setLoading(false))
+    healthApi
+      .ready()
+      .then((res) => {
+        setData(res)
+        setDegradedWarning(null)
+      })
+      .catch((e) => {
+        if (e instanceof ApiError && e.status === 503 && e.details && typeof e.details === 'object') {
+          const raw = e.details as { alpr?: { status?: string; provider?: string; version?: string; message?: string }; [key: string]: unknown }
+          setData({
+            ...raw,
+            alpr: raw.alpr
+              ? { ...raw.alpr, ready: raw.alpr.status === 'ready', model_version: raw.alpr.version }
+              : undefined,
+          })
+          setDegradedWarning(raw.alpr?.message || e.message || translate("ALPR runtime chưa sẵn sàng (503)."))
+          return
+        }
+        setErr(e instanceof Error ? e.message : translate("Không tải được ALPR status"))
+      })
+      .finally(() => setLoading(false))
   }, [])
 
   if (loading) return <Spinner />
@@ -39,6 +61,8 @@ export function AlprPage() {
           <Badge>{alpr?.provider ?? '—'}</Badge>
         </div>
       </section>
+
+      {degradedWarning ? <Alert variant="warning">{degradedWarning}</Alert> : null}
 
       <section className="utility-panel">
         <div className="utility-panel-head">

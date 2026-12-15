@@ -183,12 +183,16 @@ def test_m5_revenue_requires_business_permission_and_building_scope(client, db_s
             {"start": "2026-12-01T00:00:00+07:00", "end": "2026-12-01T08:00:00+07:00"},
         ),
     )
-    assert client.get("/api/v1/m5/dashboard", params=building, headers=headers).status_code == 200
+    dashboard_res = client.get("/api/v1/m5/dashboard", params=building, headers=headers)
+    if role == RoleName.SYSTEM_ADMIN:
+        assert dashboard_res.status_code == 403
+    else:
+        assert dashboard_res.status_code == 200
     for report, params in reports:
         response = client.get(
             f"/api/v1/m5/{report}", params={**building, **params}, headers=headers
         )
-        if role == RoleName.OPERATOR:
+        if role in {RoleName.OPERATOR, RoleName.SYSTEM_ADMIN}:
             assert response.status_code == 403, report
             assert response.json()["code"] == "FORBIDDEN"
         else:
@@ -209,8 +213,8 @@ def test_system_admin_cannot_operate_station_or_read_operational_histories(
     exit_lane = db_session.scalar(select(Lane).where(Lane.direction == LaneDirection.OUT))
     headers = {"Authorization": f"Bearer {admin_token}"}
 
-    # Governance & diagnostics stay available to SYSTEM_ADMIN
-    assert client.get("/api/v1/lanes/active", headers=headers).status_code == 200
+    # Governance stays available to SYSTEM_ADMIN; tenant lanes are forbidden
+    assert client.get("/api/v1/lanes/active", headers=headers).status_code == 403
     assert client.get("/api/v1/users", headers=headers).status_code == 200
     assert client.get("/api/v1/audit-logs/", headers=headers).status_code == 200
 
@@ -471,18 +475,13 @@ def test_m5_revenue_today_returns_all_paid_methods_and_enforces_scope(
     # OPERATOR lacks view_revenue permission
     assert client.get("/api/v1/m5/revenue-today", headers=operator_headers).status_code == 403
 
-    # SYSTEM_ADMIN gets aggregated total across all buildings when building_id is omitted
-    all_resp = client.get("/api/v1/m5/revenue-today", headers=system)
-    assert all_resp.status_code == 200, all_resp.text
-    assert all_resp.json()["revenue_vnd"] == 135000
-    assert all_resp.json()["paid_count"] == 3
-
-    # SYSTEM_ADMIN can filter to one specific building
-    scoped_resp = client.get(
-        "/api/v1/m5/revenue-today",
-        params={"building_id": str(outside.id)},
-        headers=system,
+    # SYSTEM_ADMIN lacks view_revenue permission (SaaS landlord isolation)
+    assert client.get("/api/v1/m5/revenue-today", headers=system).status_code == 403
+    assert (
+        client.get(
+            "/api/v1/m5/revenue-today",
+            params={"building_id": str(outside.id)},
+            headers=system,
+        ).status_code
+        == 403
     )
-    assert scoped_resp.status_code == 200, scoped_resp.text
-    assert scoped_resp.json()["revenue_vnd"] == 70000
-    assert scoped_resp.json()["paid_count"] == 1

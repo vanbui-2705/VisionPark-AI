@@ -81,13 +81,8 @@ def _building_id(actor: User) -> UUID:
 
 
 @router.get("/customer-classes", response_model=list[CustomerClassResponse])
-def list_customer_classes(
-    db: Db, actor: CurrentUser, building_id: UUID | None = None
-) -> list[CustomerClass]:
-    if actor.role.name == RoleName.SYSTEM_ADMIN and building_id is not None:
-        scoped_building_id = building_id
-    else:
-        scoped_building_id = _building_id(actor)
+def list_customer_classes(db: Db, actor: CurrentUser) -> list[CustomerClass]:
+    scoped_building_id = _building_id(actor)
     return list(
         db.scalars(
             select(CustomerClass)

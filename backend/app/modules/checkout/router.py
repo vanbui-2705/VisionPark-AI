@@ -5,6 +5,7 @@ from fastapi import APIRouter, Depends, Header
 from sqlalchemy.orm import Session
 
 from app.core.errors import AppError
+from app.database.idempotency import resolve_idempotency_key
 from app.database.session import get_db
 from app.modules.auth.dependencies import StationUser, require_roles
 from app.modules.checkin.repository import DatabaseCheckInRepository
@@ -55,9 +56,7 @@ def create_check_out(
 def record_session_payment(
     session_id: UUID,
     request: PaymentRecordRequest,
-    current_user: User = Depends(
-        require_roles(RoleName.OPERATOR, RoleName.SYSTEM_ADMIN, RoleName.BUILDING_ADMIN)
-    ),
+    current_user: User = Depends(require_roles(RoleName.OPERATOR, RoleName.BUILDING_ADMIN)),
     idempotency_key: Annotated[str | None, Header(alias="Idempotency-Key")] = None,
     service: CheckOutService = Depends(get_checkout_service),
 ) -> CheckOutResponse:
@@ -65,6 +64,11 @@ def record_session_payment(
     norm_method = (request.payment_method or "CASH").strip().upper()
     if current_user.role.name != RoleName.OPERATOR and norm_method != "OVERRIDE":
         raise AppError(status_code=403, code="FORBIDDEN", message="Missing required permission")
+    resolved_key = (
+        resolve_idempotency_key(idempotency_key, request.idempotency_key)
+        if idempotency_key is not None or request.idempotency_key is not None
+        else None
+    )
     return service.record_payment(
         session_id=session_id,
         operator=current_user,
@@ -72,5 +76,5 @@ def record_session_payment(
         amount=request.amount,
         provider_ref=request.provider_ref,
         override_reason=request.override_reason,
-        idempotency_key=idempotency_key or request.idempotency_key,
+        idempotency_key=resolved_key,
     )

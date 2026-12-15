@@ -7,7 +7,7 @@ from sqlalchemy.orm import Session
 from sqlalchemy.orm.exc import StaleDataError
 
 from app.core.errors import AppError
-from app.modules.audit_logs.models import AuditLog
+from app.modules.audit_logs.service import log_action
 from app.modules.buildings.models import Building, ParkingLot, UserBuilding
 from app.modules.lanes.models import Lane, LaneDirection
 from app.modules.lot_settings.contracts import PricingChecker, no_pricing_provider, occupied_by_type
@@ -128,16 +128,15 @@ def write_settings(
     after = {"revision": lot.settings_revision, "settings": lot.settings}
     if source_building_id:
         after["copied_from_building_id"] = str(source_building_id)
-    db.add(
-        AuditLog(
-            building_id=building_id,
-            user_id=actor.id,
-            action=action,
-            entity_type="ParkingLot",
-            entity_id=str(lot.id),
-            old_value=before,
-            new_value=after,
-        )
+    log_action(
+        db=db,
+        user_id=actor.id,
+        action=action,
+        entity_type="ParkingLot",
+        entity_id=str(lot.id),
+        old_value=before,
+        new_value=after,
+        building_id=building_id,
     )
     try:
         db.commit()

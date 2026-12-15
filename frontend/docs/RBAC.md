@@ -17,7 +17,8 @@ Operator. Các API vận hành của Station dùng quyền backend `operate_stat
 `finance.report.read` khớp với `view_revenue`. `operations.report.read` mở các phần
 giám sát sức chứa và thiết bị cho System Admin và Building Admin.
 
-`SYSTEM_ADMIN` tạo tòa nhà và quản lý tài khoản `BUILDING_ADMIN`. `BUILDING_ADMIN` xem,
-tạo, sửa và thu hồi phiên của `OPERATOR` và `ACCOUNTANT` trong tòa nhà của mình.
-Thay đổi quyền hoặc phạm vi tòa nhà làm mất hiệu lực phiên đăng nhập cũ. Xem các
-đường dẫn và điều kiện truy cập trong `ROUTES.md`.
+`SYSTEM_ADMIN` tạo tòa nhà (`/admin/buildings`), quản lý tài khoản `BUILDING_ADMIN`, xem ma trận vai trò/phân quyền, trạng thái ALPR, Audit Logs nền tảng, Error Center, System Health và Docs (không vận hành trạm và không truy cập dữ liệu vận hành/doanh thu từng tòa nhà).
+`BUILDING_ADMIN` quản lý làn xe, nhân sự (`OPERATOR`, `ACCOUNTANT`), biểu phí, vé tháng, báo cáo vận hành/doanh thu (`/admin/m5`), giám sát lịch sử đỗ xe/nhận diện và audit logs trong đúng tòa nhà được gán.
+`OPERATOR` vận hành cổng vào/ra (`station.use`, `checkin.create`, `checkout.create`, `detections.confirm`), đọc làn xe và lịch sử đỗ xe.
+`ACCOUNTANT` đọc Dashboard, báo cáo doanh thu (`/admin/m5`), lịch sử đỗ xe (ẩn chi tiết vận hành), đối soát thanh toán và nhật ký tài chính (`/admin/audit-logs`).
+Thay đổi quyền hoặc phạm vi tòa nhà làm mất hiệu lực phiên đăng nhập cũ. Xem các đường dẫn và điều kiện truy cập trong `ROUTES.md`.

@@ -20,6 +20,7 @@ Trang `/` chuyển Operator đến Station và chuyển các vai trò còn lại
 | `/dev/ui-kit` | `SYSTEM_ADMIN` trong chế độ phát triển |
 | `/profile`, `/settings`, `/notifications`, `/help` | Cả bốn vai trò. Cài đặt tòa nhà dành cho `SYSTEM_ADMIN`, cấu hình vé và biểu phí dành cho `BUILDING_ADMIN`. |
 
-Các URL Station cũ chuyển đến trang hiện hành và áp dụng cùng quyền. Các URL cũ
-của trang chi tiết đỗ xe và nhận diện giữ ID khi chuyển hướng. API kiểm tra quyền
-và phạm vi tòa nhà theo tài khoản đã xác thực.
+`SYSTEM_ADMIN` quản lý tòa nhà tại `/admin/buildings` và `/settings`, phân công tài khoản `BUILDING_ADMIN` tại `/admin/users`; không truy cập các màn hình vận hành/doanh thu của từng tòa nhà (`/station/*`, `/detections*`, `/parking*`, `/admin/lanes*`, `/admin/m5`).
+`BUILDING_ADMIN` cấu hình loại vé, bảng giá, vé tháng, danh sách cho phép/từ chối tại `/settings` và theo dõi báo cáo vận hành + sức chứa tại `/admin/m5`.
+`ACCOUNTANT` xem báo cáo doanh thu (`/admin/m5`), lịch sử đỗ xe và nhật ký tài chính (`/admin/audit-logs`).
+Các URL Station cũ chuyển đến trang hiện hành và áp dụng cùng quyền. Các URL cũ của trang chi tiết đỗ xe và nhận diện giữ ID khi chuyển hướng. API kiểm tra quyền và phạm vi tòa nhà theo tài khoản đã xác thực.

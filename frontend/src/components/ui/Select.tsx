@@ -7,7 +7,7 @@ export function Select({
   ...props
 }: SelectHTMLAttributes<HTMLSelectElement> & { label?: string; error?: string }) {
   const generatedId = useId()
-  const id = props.id ?? props.name ?? generatedId
+  const id = props.id ?? generatedId
   const errorId = error ? `${id}-error` : undefined
   return (
     <div className="field">

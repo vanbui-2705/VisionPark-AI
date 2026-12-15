@@ -11,7 +11,7 @@ from app.modules.auth.dependencies import CurrentUser, require_roles
 from app.modules.operations.models import ErrorEvent, Notification
 from app.modules.operations.service import OperationsService
 from app.modules.users.models import User
-from app.modules.users.schemas import RoleName, UserUpdate
+from app.modules.users.schemas import RoleName, UserFields, UserUpdate
 from app.modules.users.service import UserManagementService
 
 router = APIRouter(tags=["account-operations"])
@@ -19,7 +19,7 @@ Db = Annotated[Session, Depends(get_db)]
 Admin = Annotated[User, Depends(require_roles(RoleName.SYSTEM_ADMIN, RoleName.BUILDING_ADMIN))]
 
 
-class ProfileUpdate(BaseModel):
+class ProfileUpdate(UserFields):
     display_name: str = Field(min_length=1, max_length=120)
     email: str | None = Field(None, max_length=254)
 

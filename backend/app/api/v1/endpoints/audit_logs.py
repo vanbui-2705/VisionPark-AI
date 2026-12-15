@@ -13,10 +13,11 @@ from app.modules.audit_logs.models import AuditLog
 from app.modules.audit_logs.service import financial_fields
 from app.modules.auth.dependencies import require_roles
 from app.modules.checkin.schemas import AuditLogResponse, PaginatedAuditLogs
-from app.modules.users.models import User
+from app.modules.users.models import Role, User
 from app.modules.users.schemas import RoleName
 
 router = APIRouter(prefix="/audit-logs", tags=["audit"])
+_PLATFORM_ACTIONS = ("CREATE_BUILDING", "UPDATE_BUILDING", "COPY_LOT_SETTINGS")
 FINANCIAL_ACTIONS = (
     "CHECKOUT_COMPLETED",
     "CHECKOUT_FEE_CALCULATED",
@@ -51,6 +52,7 @@ def list_audit_logs(
         require_roles(RoleName.SYSTEM_ADMIN, RoleName.BUILDING_ADMIN, RoleName.ACCOUNTANT)
     ),
 ):
+    is_system_admin = current_user.role.name == RoleName.SYSTEM_ADMIN
     finance_only = current_user.role.name == RoleName.ACCOUNTANT
     if finance_only and (actor or actor_id):
         raise AppError(status_code=403, code="FORBIDDEN", message="Actor filter is for operations.")
@@ -77,6 +79,20 @@ def list_audit_logs(
         count_stmt = count_stmt.where(condition)
     else:
         stmt = stmt.options(joinedload(AuditLog.user))
+
+    if is_system_admin:
+        sys_admin_user_ids = (
+            select(User.id)
+            .join(Role, User.role_id == Role.id)
+            .where(Role.name == RoleName.SYSTEM_ADMIN)
+        )
+        platform_cond = or_(
+            AuditLog.user_id.in_(sys_admin_user_ids),
+            AuditLog.entity_type == "Building",
+            AuditLog.action.in_(_PLATFORM_ACTIONS),
+        )
+        stmt = stmt.where(platform_cond)
+        count_stmt = count_stmt.where(platform_cond)
 
     if actor or (q and not finance_only):
         stmt = stmt.outerjoin(AuditLog.user)

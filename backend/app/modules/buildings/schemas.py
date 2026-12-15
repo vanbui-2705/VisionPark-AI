@@ -35,11 +35,11 @@ class BuildingState(BaseModel):
     is_active: bool
 
 
-class BuildingAdminCreate(BaseModel):
+class BuildingAdminCreate(UserFields):
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
     username: str = Field(min_length=3, max_length=64)
     display_name: str = Field(min_length=1, max_length=120)
-    email: str | None = None
+    email: str | None = Field(None, max_length=254)
     role: Literal["BUILDING_ADMIN"] = "BUILDING_ADMIN"
 
 
