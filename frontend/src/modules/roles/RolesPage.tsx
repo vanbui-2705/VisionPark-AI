@@ -52,9 +52,9 @@ export function RolesPage() {
               <span className="utility-section-kicker">SYSTEM AUTHORITY</span>
               <h3>SYSTEM_ADMIN</h3>
             </div>
-            <Badge variant="success">{translate("Toàn quyền")}</Badge>
+            <Badge variant="success">Quản trị nền tảng</Badge>
           </div>
-          <p className="muted">Quản trị tòa nhà, người dùng hệ thống, audit, ALPR và tài liệu vận hành.</p>
+          <p className="muted">Quản trị tòa nhà, tài khoản BUILDING_ADMIN, audit, trạng thái ALPR và hệ thống.</p>
           <div className="role-permission-list">
             {PERMISSION_MATRIX.filter((p) => p.admin).map((p) => (
               <div key={p.perm} className="role-permission-row">

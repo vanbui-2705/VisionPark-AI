@@ -6,7 +6,7 @@ export function Input({
   ...props
 }: InputHTMLAttributes<HTMLInputElement> & { label?: string; error?: string }) {
   const generatedId = useId()
-  const id = props.id ?? props.name ?? generatedId
+  const id = props.id ?? generatedId
   const errorId = error ? `${id}-error` : undefined
   return (
     <div className="field">

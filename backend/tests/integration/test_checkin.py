@@ -12,7 +12,7 @@ def get_in_lane(db_session):
 
 
 def test_checkin_creates_parked_transaction_and_audit(
-    client, db_session, operator_headers, admin_token
+    client, db_session, operator_headers, default_building_admin_headers
 ):
     lane = get_in_lane(db_session)
     response = client.post(
@@ -35,7 +35,7 @@ def test_checkin_creates_parked_transaction_and_audit(
 
     audit = client.get(
         "/api/v1/audit-logs/?paginated=true&action=CREATE_CHECKIN",
-        headers={"Authorization": f"Bearer {admin_token}"},
+        headers=default_building_admin_headers,
     )
     assert audit.status_code == 200
     assert audit.json()["data"][0]["resource"] == "ParkingTransaction"

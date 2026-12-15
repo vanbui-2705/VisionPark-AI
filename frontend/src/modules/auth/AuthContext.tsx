@@ -52,6 +52,11 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       setUser(null)
       setTokenState(null)
       if (window.location.pathname !== '/login') {
+        if (sessionStorage.getItem('vp.manualLogout') === '1') {
+          sessionStorage.removeItem('vp.manualLogout')
+          window.location.assign('/login')
+          return
+        }
         const returnUrl = window.location.pathname + window.location.search
         window.location.assign(`/login?returnUrl=${encodeURIComponent(returnUrl)}`)
       }
@@ -95,6 +100,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       setLoading(true)
       setError(null)
       try {
+        sessionStorage.removeItem('vp.manualLogout')
         const res = await authApi.login(username, password)
         const tok = res.access_token
         if (!tok) throw new Error('Missing access_token in login response')

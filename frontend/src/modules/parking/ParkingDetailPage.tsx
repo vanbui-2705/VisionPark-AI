@@ -56,11 +56,15 @@ export function ParkingDetailPage() {
                 ),
             )
             .finally(() => setLoading(false));
-        auditApi
-            .list({ resource_id: id, limit: 100 })
-            .then(setAudit)
-            .catch(() => setAudit([]));
-    }, [id]);
+        if (can(user, "audit.read")) {
+            auditApi
+                .list({ resource_id: id, limit: 100 })
+                .then(setAudit)
+                .catch(() => setAudit([]));
+        } else {
+            setAudit([]);
+        }
+    }, [id, user]);
 
     if (loading) return <Skeleton lines={6} />;
     if (err) return <Alert variant="error">{err}</Alert>;

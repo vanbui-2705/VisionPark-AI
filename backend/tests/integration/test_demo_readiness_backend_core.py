@@ -264,15 +264,16 @@ def test_improve_02_atomic_rollback_on_checkout_failure(client, db_session, monk
     )
 
 
-def test_build_02_free_checkout_syncs_invoice_ledger(client, db_session):
-    admin_headers = _login(client, "admin", "admin-test-password")
-    in_lane_id, out_lane_id = _get_lanes(client, admin_headers)
+def test_build_02_free_checkout_syncs_invoice_ledger(
+    client, db_session, operator_headers, default_building_admin_headers
+):
+    in_lane_id, out_lane_id = _get_lanes(client, operator_headers)
 
-    # Free check-in and immediate checkout within free_minutes (0 VND)
+    # Free check-in and immediate checkout within free_minutes (0 VND) by building operator
     res_in = client.post(
         "/api/v1/parking/check-in",
         json={"lane_id": in_lane_id, "license_plate": "30A-604.04", "vehicle_type": "CAR"},
-        headers={**admin_headers, "Idempotency-Key": f"in-{uuid4()}"},
+        headers={**operator_headers, "Idempotency-Key": f"in-{uuid4()}"},
     )
     assert res_in.status_code == 201
     tx_id = UUID(res_in.json()["transaction"]["id"])
@@ -280,7 +281,7 @@ def test_build_02_free_checkout_syncs_invoice_ledger(client, db_session):
     res_out = client.post(
         "/api/v1/parking/check-out",
         json={"session_id": str(tx_id), "exit_lane_id": out_lane_id},
-        headers={**admin_headers, "Idempotency-Key": f"out-{tx_id}"},
+        headers={**operator_headers, "Idempotency-Key": f"out-{tx_id}"},
     )
     assert res_out.status_code == 200, res_out.text
     assert res_out.json()["fee"] == 0.0
@@ -295,7 +296,7 @@ def test_build_02_free_checkout_syncs_invoice_ledger(client, db_session):
     today_str = datetime.now(UTC).date().isoformat()
     rebuild_res = client.post(
         f"/api/v1/m5/daily-stats/rebuild?building_id={DEFAULT_BUILDING_ID}&day={today_str}",
-        headers=admin_headers,
+        headers=default_building_admin_headers,
     )
     assert rebuild_res.status_code == 200, rebuild_res.text
     stat = rebuild_res.json()

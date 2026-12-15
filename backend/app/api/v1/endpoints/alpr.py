@@ -39,7 +39,7 @@ from app.modules.users.schemas import RoleName
 router = APIRouter()
 AlprUser = Annotated[
     User,
-    Depends(require_roles(RoleName.OPERATOR, RoleName.SYSTEM_ADMIN, RoleName.BUILDING_ADMIN)),
+    Depends(require_roles(RoleName.OPERATOR, RoleName.BUILDING_ADMIN)),
 ]
 
 _DEFAULT_ALPR_FACTORY = get_alpr_service
@@ -152,13 +152,12 @@ async def create_detection(
 
         # P1-BE2-10: Mapping dữ liệu trước khi trả về
         raw_plate = result.raw_plate if isinstance(result.raw_plate, str) else result.plate_number
-        normalized = (
-            result.normalized_plate
-            if isinstance(result.normalized_plate, str)
-            else normalize_plate(raw_plate)
-            if raw_plate
-            else None
-        )
+        if isinstance(result.normalized_plate, str):
+            normalized = result.normalized_plate
+        elif isinstance(result.plate_number, str) and result.plate_number:
+            normalized = normalize_plate(result.plate_number)
+        else:
+            normalized = None
 
         bbox_list = list(result.bbox.as_tuple) if result.bbox else [0, 0, 0, 0]
         model_version = result.model_version if isinstance(result.model_version, str) else "unknown"
@@ -447,6 +446,7 @@ async def detect_fire_smoke(
     zone_code: str | None = Form(None),
     demo_mode: bool = Form(False),
     request: Request = None,
+    settings: Settings = Depends(get_settings),
     current_user: AlprUser = None,
 ):
     """API phat hien Khoi va Lua tu camera an ninh giam sat bai xe (SPEC-AI-03)."""
@@ -458,11 +458,12 @@ async def detect_fire_smoke(
             message="He thong phat hien hoa hoan chua san sang.",
         )
     image_bytes = await image.read()
+    effective_demo_mode = bool(demo_mode) and settings.environment.strip().lower() != "production"
     return await run_in_threadpool(
         fire_runtime.process_frame,
         image_bytes,
         camera_id,
         building_id=building_id,
         zone_code=zone_code,
-        settings={"temporal_debounce_frames": 1} if demo_mode else None,
+        settings={"temporal_debounce_frames": 1} if effective_demo_mode else None,
     )

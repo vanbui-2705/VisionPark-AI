@@ -18,7 +18,7 @@ from app.modules.checkin.models import ParkingTransaction
 from app.modules.checkin.repository import DatabaseCheckInRepository
 from app.modules.lanes.models import Lane
 from app.modules.users.models import Role, User
-from tests.conftest import BACKEND_ROOT, TEST_JWT_SECRET, login, make_alembic_config
+from tests.conftest import BACKEND_ROOT, TEST_JWT_SECRET, make_alembic_config
 
 PHASE2_PARENT = "20261004_0005"
 
@@ -72,10 +72,11 @@ def test_changed_notes_conflict_instead_of_silent_replay(client, operator_header
     assert changed.headers["X-Correlation-ID"] == changed.json()["correlation_id"]
 
 
-def test_idempotency_key_cannot_replay_another_actor(client, operator_headers, in_lane):
+def test_idempotency_key_cannot_replay_another_actor(
+    client, operator_headers, default_building_admin_headers, in_lane
+):
     assert check_in(client, operator_headers, in_lane).status_code == 201
-    token = login(client, "admin", "admin-test-password")["access_token"]
-    changed = check_in(client, {"Authorization": f"Bearer {token}"}, in_lane)
+    changed = check_in(client, default_building_admin_headers, in_lane)
     assert changed.status_code == 409
     assert changed.json()["code"] == "IDEMPOTENCY_KEY_REUSED"
 
@@ -300,15 +301,18 @@ def test_postgres_concurrent_requests_are_atomic(
     if not database_url.startswith("postgresql"):
         pytest.skip("Race evidence requires real PostgreSQL")
     gate = Barrier(2)
-    original = DatabaseCheckInRepository.get_active_by_plate
+    original = DatabaseCheckInRepository.get_by_idempotency_key
+    waited = 0
 
-    def synchronized_read(repo, plate):
-        result = original(repo, plate)
-        if result is None:
+    def synchronized_read(repo, key):
+        nonlocal waited
+        result = original(repo, key)
+        if result is None and waited < 2:
+            waited += 1
             gate.wait(timeout=10)
         return result
 
-    monkeypatch.setattr(DatabaseCheckInRepository, "get_active_by_plate", synchronized_read)
+    monkeypatch.setattr(DatabaseCheckInRepository, "get_by_idempotency_key", synchronized_read)
 
     def submit(index):
         key = f"race-{index}" if race == "same-plate" else "race-key"

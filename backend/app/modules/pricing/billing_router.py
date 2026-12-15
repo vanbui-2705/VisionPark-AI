@@ -86,7 +86,7 @@ def post_payment(
 @router.get("/payments/reconcile")
 def get_reconciliation(
     db: Db,
-    actor: Annotated[User, Depends(require_roles(RoleName.BUILDING_ADMIN))],
+    actor: Annotated[User, Depends(require_roles(RoleName.BUILDING_ADMIN, RoleName.ACCOUNTANT))],
 ) -> list[dict]:
     return reconcile_payments(db, building_id=_building_id(actor))
 

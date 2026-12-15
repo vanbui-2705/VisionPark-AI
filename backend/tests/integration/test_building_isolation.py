@@ -208,11 +208,18 @@ def test_shared_session_covers_counts_aliases_identity_cache_and_write_guards(se
         session.rollback()
 
 
-def test_legacy_system_administrator_can_see_both_buildings(client, second_building, admin_token):
-    _building, _user, lane, *_ = second_building
-    result = client.get("/api/v1/lanes/", headers={"Authorization": f"Bearer {admin_token}"})
-    assert result.status_code == 200
-    assert str(lane.id) in {row["id"] for row in result.json()}
+def test_system_administrator_sees_both_buildings_but_not_tenant_lanes(
+    client, second_building, admin_token
+):
+    building, _user, _lane, *_ = second_building
+    buildings_res = client.get(
+        "/api/v1/buildings", headers={"Authorization": f"Bearer {admin_token}"}
+    )
+    assert buildings_res.status_code == 200
+    assert str(building.id) in {row["id"] for row in buildings_res.json()}
+
+    lanes_res = client.get("/api/v1/lanes/", headers={"Authorization": f"Bearer {admin_token}"})
+    assert lanes_res.status_code == 403
 
 
 def test_each_building_can_use_the_same_plate_and_key(
@@ -253,22 +260,22 @@ def test_each_building_can_use_the_same_plate_and_key(
     assert len({row.building_id for row in rows}) == 2
 
 
-def test_system_admin_writes_use_the_selected_lanes_building(
+def test_system_admin_cannot_check_in_on_tenant_lane(
     client, second_building, admin_token, db_session
 ):
-    building, _user, lane, *_ = second_building
+    _building, _user, lane, *_ = second_building
     response = client.post(
         "/api/v1/parking/check-in",
         headers={"Authorization": f"Bearer {admin_token}"},
         json={"lane_id": str(lane.id), "license_plate": "ADMINB123", "idempotency_key": "admin-b"},
     )
-    assert response.status_code == 201, response.text
-    transaction = db_session.scalar(
-        select(ParkingTransaction).where(ParkingTransaction.idempotency_key == "admin-b")
+    assert response.status_code == 403
+    assert (
+        db_session.scalar(
+            select(ParkingTransaction).where(ParkingTransaction.idempotency_key == "admin-b")
+        )
+        is None
     )
-    assert transaction.building_id == building.id
-    audit = db_session.scalar(select(AuditLog).where(AuditLog.entity_id == str(transaction.id)))
-    assert audit.building_id == building.id
 
 
 def test_cached_row_cannot_be_moved_between_buildings_or_modified_in_bulk(second_building):
@@ -374,26 +381,35 @@ def test_barrier_history_is_scoped_to_authenticated_building(
     assert forbidden.json()["code"] == "BUILDING_ACCESS_DENIED"
 
 
-def test_system_admin_lifecycle_export_honors_selected_building(
+def test_lifecycle_export_blocks_system_admin_and_isolates_tenant_buildings(
     client,
     second_building,
     admin_token,
+    operator_headers,
     db_session,
 ):
     building, *_ = second_building
     other_building_id = db_session.scalar(select(Building.id).where(Building.id != building.id))
-    headers = {"Authorization": f"Bearer {admin_token}"}
+    sys_headers = {"Authorization": f"Bearer {admin_token}"}
 
-    selected = client.get(
+    assert (
+        client.get(
+            f"/api/v1/lifecycle/sessions/export-csv?building_id={building.id}",
+            headers=sys_headers,
+        ).status_code
+        == 403
+    )
+
+    tenant_b = client.get(
         f"/api/v1/lifecycle/sessions/export-csv?building_id={building.id}",
-        headers=headers,
+        headers=headers_b(client),
     )
-    assert selected.status_code == 200, selected.text
-    assert "B12345" in selected.content.decode("utf-8-sig")
+    assert tenant_b.status_code == 200, tenant_b.text
+    assert "B12345" in tenant_b.content.decode("utf-8-sig")
 
-    other = client.get(
+    tenant_a = client.get(
         f"/api/v1/lifecycle/sessions/export-csv?building_id={other_building_id}",
-        headers=headers,
+        headers=operator_headers,
     )
-    assert other.status_code == 200, other.text
-    assert "B12345" not in other.content.decode("utf-8-sig")
+    assert tenant_a.status_code == 200, tenant_a.text
+    assert "B12345" not in tenant_a.content.decode("utf-8-sig")

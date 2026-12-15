@@ -9,10 +9,12 @@ class BarrierOpenRequest(BaseModel):
 
     trigger_reason: str = Field(
         default="NORMAL",
+        max_length=50,
         description="Lý do mở: NORMAL, OVERRIDE, EMERGENCY (BR-23)",
     )
     override_reason: str | None = Field(
         default=None,
+        max_length=500,
         description="Bắt buộc khi trigger_reason=OVERRIDE (BR-08, BR-23)",
     )
     session_id: UUID | None = Field(
@@ -32,6 +34,7 @@ class BarrierCloseRequest(BaseModel):
 
     reason: str = Field(
         default="VEHICLE_PASSED",
+        max_length=50,
         description="Lý do đóng: VEHICLE_PASSED, TIMEOUT_AUTO_CLOSE, MANUAL_CLOSE",
     )
     session_id: UUID | None = Field(
@@ -49,10 +52,12 @@ class BarrierEmergencyOpenRequest(BaseModel):
     )
     reason: str = Field(
         default="EMERGENCY",
+        max_length=120,
         description="Lý do mở khẩn cấp (PCCC, sơ tán, sự cố)",
     )
     note: str | None = Field(
         default=None,
+        max_length=500,
         description="Ghi chú chi tiết sự cố",
     )
     timeout_seconds: int = Field(

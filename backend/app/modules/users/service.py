@@ -147,7 +147,9 @@ class UserManagementService:
                 raise AppError(
                     status_code=409, code="DUPLICATE_USER", message="Email already exists."
                 )
-        if any(key in values for key in ("password", "active", "role")):
+        role_changed = "role" in values and values["role"].value != user.role.name
+        active_changed = "active" in values and values["active"] != user.is_active
+        if "password" in values or role_changed or active_changed:
             user.token_version += 1
         before = self._to_managed_user(user).model_dump(mode="json")
         if "role" in values:

@@ -15,12 +15,20 @@ function renderFor(role: 'SYSTEM_ADMIN' | 'BUILDING_ADMIN', buildingId: string |
 afterEach(() => { cleanup(); vi.restoreAllMocks(); localStorage.clear() })
 
 describe('Settings building context', () => {
-  it('does not call building-scoped APIs for a system administrator', async () => {
+  it('loads buildings list without calling tenant pricing APIs for a system administrator', async () => {
     const calls: string[] = []
-    vi.spyOn(globalThis, 'fetch').mockImplementation(async url => { calls.push(String(url)); return response({ theme: 'light', language: 'vi' }) })
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async url => {
+      const s = String(url)
+      calls.push(s)
+      if (s.includes('/api/v1/buildings')) {
+        return response([{ id: 'b1', code: 'DEMO-BUILDING', name: 'Demo Building', is_active: true }])
+      }
+      return response({ theme: 'light', language: 'vi' })
+    })
     renderFor('SYSTEM_ADMIN', null)
     expect(screen.getByText('Giá vé và vé tháng')).toBeInTheDocument()
     expect(screen.getByText(/chỉ cho phép tài khoản/)).toBeInTheDocument()
+    expect(await screen.findByText('DEMO-BUILDING')).toBeInTheDocument()
     await waitFor(() => expect(calls.some(url => url.includes('/preferences'))).toBe(true))
     expect(calls.some(url => url.includes('/pricing/') || url.includes('/tickets/'))).toBe(false)
   })

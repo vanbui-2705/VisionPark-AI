@@ -113,6 +113,14 @@ def filter_building(execution):
             code="UNSCOPED_WRITE",
             message="Persist building-owned changes through the shared unit of work.",
         )
+    if counter_mutation:
+        execution.statement = execution.statement.where(ParkingCounter.building_id == building_id)
+        return
+    if revocation:
+        execution.statement = execution.statement.where(
+            User.id.in_(select(UserBuilding.user_id).where(UserBuilding.building_id == building_id))
+        )
+        return
     execution.statement = execution.statement.options(
         with_loader_criteria(
             BuildingOwnedMixin, lambda cls: cls.building_id == building_id, include_aliases=True

@@ -13,8 +13,9 @@ from sqlalchemy.orm import Session
 
 from app.core.errors import AppError
 from app.database.session import get_db
-from app.modules.auth.dependencies import CurrentUser, require_permissions, require_roles
-from app.modules.buildings.models import Building
+from app.modules.audit_logs.service import log_action
+from app.modules.auth.dependencies import require_permissions, require_roles
+from app.modules.buildings.models import UserBuilding
 from app.modules.checkin.models import ParkingTransaction
 from app.modules.lanes.models import Lane
 from app.modules.m5.models import DailyStat, Device
@@ -25,7 +26,11 @@ from app.modules.users.schemas import RoleName
 
 router = APIRouter(prefix="/m5", tags=["M5 reports and devices"])
 Db = Annotated[Session, Depends(get_db)]
-Admin = Annotated[object, Depends(require_roles(RoleName.SYSTEM_ADMIN, RoleName.BUILDING_ADMIN))]
+Admin = Annotated[User, Depends(require_roles(RoleName.BUILDING_ADMIN))]
+BuildingMember = Annotated[
+    User,
+    Depends(require_roles(RoleName.BUILDING_ADMIN, RoleName.OPERATOR, RoleName.ACCOUNTANT)),
+]
 RevenueReader = Annotated[User, Depends(require_permissions("view_revenue"))]
 
 
@@ -35,18 +40,15 @@ def allowed(db, actor, building_id):
         raise AppError(
             status_code=403, code="BUILDING_SCOPE", message="Building outside selected scope"
         )
-    if actor.role.name != RoleName.SYSTEM_ADMIN.value:
-        from app.modules.buildings.models import UserBuilding
-
-        membership = db.scalar(
-            select(UserBuilding.id).where(
-                UserBuilding.user_id == actor.id, UserBuilding.building_id == building_id
-            )
+    membership = db.scalar(
+        select(UserBuilding.id).where(
+            UserBuilding.user_id == actor.id, UserBuilding.building_id == building_id
         )
-        if membership is None:
-            raise AppError(
-                status_code=403, code="BUILDING_SCOPE", message="Building outside your scope"
-            )
+    )
+    if membership is None:
+        raise AppError(
+            status_code=403, code="BUILDING_SCOPE", message="Building outside your scope"
+        )
 
 
 def row_dict(row):
@@ -54,7 +56,7 @@ def row_dict(row):
 
 
 @router.get("/dashboard")
-def dashboard(building_id: UUID, db: Db, actor: CurrentUser):
+def dashboard(building_id: UUID, db: Db, actor: BuildingMember):
     allowed(db, actor, building_id)
     lane_total = (
         db.scalar(select(func.count()).select_from(Lane).where(Lane.building_id == building_id))
@@ -90,12 +92,11 @@ def dashboard(building_id: UUID, db: Db, actor: CurrentUser):
 
 
 @router.get("/dashboard/overview")
-def overview(db: Db, actor: CurrentUser):
-    if actor.role.name != RoleName.SYSTEM_ADMIN.value:
-        raise AppError(status_code=403, code="FORBIDDEN", message="System administrator required")
-    return [
-        dashboard(b.id, db, actor) for b in db.scalars(select(Building).order_by(Building.name))
-    ]
+def overview(db: Db, actor: BuildingMember):
+    building_ids = list(
+        db.scalars(select(UserBuilding.building_id).where(UserBuilding.user_id == actor.id))
+    )
+    return [dashboard(bid, db, actor) for bid in building_ids]
 
 
 @router.get("/daily-stats")
@@ -117,6 +118,16 @@ def stats(
     return [row_dict(x) for x in db.scalars(q.order_by(DailyStat.stat_date.desc()).limit(1000))]
 
 
+_CSV_FORMULA_PREFIXES = ("=", "+", "-", "@", "\t", "\r")
+
+
+def _safe_csv_cell(value: object) -> str:
+    text = "" if value is None else str(value)
+    if text.startswith(_CSV_FORMULA_PREFIXES) or text.lstrip(" ").startswith(_CSV_FORMULA_PREFIXES):
+        return f"'{text}"
+    return text
+
+
 @router.get("/daily-stats.csv")
 def stats_csv(
     building_id: UUID,
@@ -131,7 +142,21 @@ def stats_csv(
     keys = ["stat_date", "vehicle_type", "entries", "exits", "revenue", "occupancy_peak"]
     w.writerow(keys)
     for r in data:
-        w.writerow([r[k] for k in keys])
+        w.writerow([_safe_csv_cell(r[k]) for k in keys])
+    log_action(
+        db=db,
+        user_id=actor.id,
+        action="EXPORT_M5_DAILY_STATS_CSV",
+        entity_type="DailyStat",
+        entity_id=str(building_id),
+        new_value={
+            "row_count": len(data),
+            "start": start.isoformat() if start else None,
+            "end": end.isoformat() if end else None,
+        },
+        building_id=building_id,
+    )
+    db.commit()
     return Response(
         content="\ufeff" + f.getvalue(),
         media_type="text/csv; charset=utf-8",
@@ -182,7 +207,7 @@ def heartbeat(payload: Heartbeat, db: Db, actor: Admin):
 def devices(
     building_id: UUID,
     db: Db,
-    actor: CurrentUser,
+    actor: BuildingMember,
     offline_after_seconds: int = Query(90, ge=15, le=86400),
 ):
     allowed(db, actor, building_id)
@@ -260,6 +285,20 @@ def stats_pdf(
         Paragraph("* Occupancy peak is not yet calculated from historical events.", style["Normal"])
     )
     doc.build(content)
+    log_action(
+        db=db,
+        user_id=actor.id,
+        action="EXPORT_M5_DAILY_STATS_PDF",
+        entity_type="DailyStat",
+        entity_id=str(building_id),
+        new_value={
+            "row_count": len(rows),
+            "start": start.isoformat() if start else None,
+            "end": end.isoformat() if end else None,
+        },
+        building_id=building_id,
+    )
+    db.commit()
     return Response(
         content=buffer.getvalue(),
         media_type="application/pdf",
@@ -271,7 +310,7 @@ def stats_pdf(
 def device_alerts(
     building_id: UUID,
     db: Db,
-    actor: CurrentUser,
+    actor: BuildingMember,
     offline_after_seconds: int = Query(90, ge=15, le=86400),
 ):
     """Current offline/degraded conditions, derived at request time (not push notifications)."""

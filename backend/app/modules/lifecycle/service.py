@@ -8,10 +8,12 @@ from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
 
 from app.core.errors import AppError
+from app.modules.audit_logs.service import log_action
 from app.modules.checkin.lifecycle_models import LifecycleEvent, LifecycleEventType
 from app.modules.checkin.models import ParkingTransaction, TransactionStatus
 from app.modules.checkin.service import normalize_plate
 from app.modules.lanes.models import Lane
+from app.modules.pricing.models import Invoice, Payment
 from app.modules.users.models import User
 from app.modules.users.schemas import RoleName
 
@@ -23,9 +25,29 @@ from .schemas import (
     SessionListPaginatedResponse,
 )
 
+_INTERNAL_NOTE_TAG_RE = re.compile(r"\[(?:CHECKOUT_KEY|CHECKOUT_FP|EXIT_IMAGE):[^\]]*\]")
+_FORMULA_PREFIXES = ("=", "+", "-", "@", "\t", "\r")
+
 
 def _normalize_tz(dt: datetime) -> datetime:
     return dt if dt.tzinfo is not None else dt.replace(tzinfo=UTC)
+
+
+def _sanitize_csv_cell(value: object) -> str:
+    """Neutralize spreadsheet formula prefixes (CWE-1236) before writing CSV cells."""
+    text = "" if value is None else str(value)
+    stripped = text.lstrip(" ")
+    if text.startswith(_FORMULA_PREFIXES) or stripped.startswith(_FORMULA_PREFIXES):
+        return f"'{text}"
+    return text
+
+
+def _clean_public_notes(notes: str | None) -> str:
+    if not notes:
+        return ""
+    cleaned = _INTERNAL_NOTE_TAG_RE.sub("", notes)
+    lines = [line.strip() for line in cleaned.splitlines() if line.strip()]
+    return " | ".join(lines)
 
 
 # Các loại sự kiện tính là ngoại lệ trong vòng đời xe (BR-4.8)
@@ -98,6 +120,22 @@ class LifecycleService:
                 or_(
                     ParkingTransaction.lane_id == filter_params.lane_id,
                     ParkingTransaction.exit_lane_id == filter_params.lane_id,
+                )
+            )
+
+        if filter_params.operator_id:
+            op_event_subq = (
+                select(1)
+                .where(
+                    LifecycleEvent.session_id == ParkingTransaction.id,
+                    LifecycleEvent.actor_id == filter_params.operator_id,
+                )
+                .exists()
+            )
+            stmt = stmt.where(
+                or_(
+                    ParkingTransaction.check_in_operator_id == filter_params.operator_id,
+                    op_event_subq,
                 )
             )
 
@@ -257,11 +295,7 @@ class LifecycleService:
 
         # Tenant isolation
         user_building = self.session.info.get("building_id")
-        if (
-            user_building is not None
-            and current_user.role.name != RoleName.SYSTEM_ADMIN.value
-            and tx.building_id != user_building
-        ):
+        if user_building is not None and tx.building_id != user_building:
             raise AppError(
                 status_code=403,
                 code="BUILDING_ACCESS_DENIED",
@@ -351,8 +385,15 @@ class LifecycleService:
             actor_name = actor_map.get(e.actor_id) if e.actor_id else None
             lane_name = lane_map.get(e.lane_id) if e.lane_id else None
 
-            # Đối với kế toán: ẩn đường dẫn ảnh nhạy cảm
+            # Đối với kế toán: ẩn đường dẫn ảnh và lý do override nhạy cảm
             img_ref = None if is_accountant else e.image_ref
+            event_details = e.details
+            if is_accountant and isinstance(e.details, dict):
+                event_details = {
+                    k: v
+                    for k, v in e.details.items()
+                    if k not in {"exit_image_url", "check_in_image_url", "override_reason"}
+                }
 
             timeline.append(
                 LifecycleTimelineEvent(
@@ -364,7 +405,7 @@ class LifecycleService:
                     actor_name=actor_name if not is_accountant else None,
                     lane_id=e.lane_id,
                     lane_name=lane_name,
-                    details=e.details,
+                    details=event_details,
                     image_ref=img_ref,
                 )
             )
@@ -444,6 +485,27 @@ class LifecycleService:
             lanes = self.session.scalars(select(Lane).where(Lane.id.in_(lane_ids)))
             lane_map = {lane.id: lane.name for lane in lanes}
 
+        # Gom thông tin thanh toán (Invoice / Payment) cho M2-T05
+        invoice_by_tx: dict[UUID, Invoice] = {}
+        payment_by_invoice: dict[UUID, Payment] = {}
+        if session_ids:
+            invoices = list(
+                self.session.scalars(select(Invoice).where(Invoice.transaction_id.in_(session_ids)))
+            )
+            invoice_by_tx = {inv.transaction_id: inv for inv in invoices}
+            invoice_ids = [inv.id for inv in invoices]
+            if invoice_ids:
+                payments = list(
+                    self.session.scalars(
+                        select(Payment)
+                        .where(Payment.invoice_id.in_(invoice_ids))
+                        .order_by(Payment.confirmed_at.desc(), Payment.created_at.desc())
+                    )
+                )
+                for pay in payments:
+                    if pay.invoice_id not in payment_by_invoice or pay.status == "PAID":
+                        payment_by_invoice[pay.invoice_id] = pay
+
         is_accountant = current_user.role.name == RoleName.ACCOUNTANT.value
         output = io.StringIO()
         # UTF-8 BOM để Excel hiển thị đúng dấu tiếng Việt
@@ -461,6 +523,8 @@ class LifecycleService:
                 "Giờ ra",
                 "Thời gian đỗ (phút)",
                 "Phí (VNĐ)",
+                "Phương thức thanh toán",
+                "Trạng thái thanh toán",
                 "Trạng thái",
             ]
         else:
@@ -474,6 +538,8 @@ class LifecycleService:
                 "Giờ ra",
                 "Thời gian đỗ (phút)",
                 "Phí (VNĐ)",
+                "Phương thức thanh toán",
+                "Trạng thái thanh toán",
                 "Trạng thái",
                 "Có ngoại lệ",
                 "Làn vào",
@@ -490,21 +556,34 @@ class LifecycleService:
             duration_mins = max(0, int((t_out - t_in).total_seconds() // 60))
             snap = getattr(tx, "price_snapshot", None) or {}
             ticket_kind = snap.get("ticket_kind", "HOURLY") if isinstance(snap, dict) else "HOURLY"
-            fee_str = f"{float(tx.fee or 0.0):,.0f}"
+            fee_int = int(round(float(tx.fee or 0.0)))
+            fee_str = str(fee_int)
+            inv = invoice_by_tx.get(tx.id)
+            pay = payment_by_invoice.get(inv.id) if inv is not None else None
+            payment_method = (
+                pay.method
+                if pay is not None
+                else ("FREE" if inv is not None and inv.total_vnd == 0 else "")
+            )
+            payment_status = (
+                pay.status if pay is not None else (inv.status if inv is not None else "")
+            )
 
             if is_accountant:
                 writer.writerow(
                     [
                         str(tx.id),
-                        tx.license_plate or "",
-                        tx.ticket_code or "",
-                        tx.vehicle_type,
-                        ticket_kind,
+                        _sanitize_csv_cell(tx.license_plate or ""),
+                        _sanitize_csv_cell(tx.ticket_code or ""),
+                        _sanitize_csv_cell(tx.vehicle_type),
+                        _sanitize_csv_cell(ticket_kind),
                         tx.check_in_time.isoformat() if tx.check_in_time else "",
                         tx.exit_time.isoformat() if tx.exit_time else "",
                         str(duration_mins),
                         fee_str,
-                        tx.status,
+                        _sanitize_csv_cell(payment_method),
+                        _sanitize_csv_cell(payment_status),
+                        _sanitize_csv_cell(tx.status),
                     ]
                 )
             else:
@@ -522,21 +601,44 @@ class LifecycleService:
                 writer.writerow(
                     [
                         str(tx.id),
-                        tx.license_plate or "",
-                        tx.ticket_code or "",
-                        tx.vehicle_type,
-                        ticket_kind,
+                        _sanitize_csv_cell(tx.license_plate or ""),
+                        _sanitize_csv_cell(tx.ticket_code or ""),
+                        _sanitize_csv_cell(tx.vehicle_type),
+                        _sanitize_csv_cell(ticket_kind),
                         tx.check_in_time.isoformat() if tx.check_in_time else "",
                         tx.exit_time.isoformat() if tx.exit_time else "",
                         str(duration_mins),
                         fee_str,
-                        tx.status,
+                        _sanitize_csv_cell(payment_method),
+                        _sanitize_csv_cell(payment_status),
+                        _sanitize_csv_cell(tx.status),
                         "CÓ" if has_exc else "KHÔNG",
-                        in_lane,
-                        out_lane,
-                        op_name,
-                        tx.notes or "",
+                        _sanitize_csv_cell(in_lane),
+                        _sanitize_csv_cell(out_lane),
+                        _sanitize_csv_cell(op_name),
+                        _sanitize_csv_cell(_clean_public_notes(tx.notes)),
                     ]
                 )
 
+        effective_building = building_id or self.session.info.get("building_id")
+        log_action(
+            db=self.session,
+            user_id=current_user.id,
+            action="EXPORT_SESSIONS_CSV",
+            entity_type="ParkingTransaction",
+            entity_id=str(effective_building or "all"),
+            new_value={
+                "row_count": len(transactions),
+                "from_time": filter_params.from_time.isoformat()
+                if filter_params.from_time
+                else None,
+                "to_time": filter_params.to_time.isoformat() if filter_params.to_time else None,
+                "vehicle_type": filter_params.vehicle_type,
+                "operator_id": str(filter_params.operator_id)
+                if filter_params.operator_id
+                else None,
+            },
+            building_id=effective_building if isinstance(effective_building, UUID) else None,
+        )
+        self.session.commit()
         return output.getvalue()

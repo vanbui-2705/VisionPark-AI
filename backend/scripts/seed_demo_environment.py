@@ -15,7 +15,7 @@ import sys
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
-from uuid import NAMESPACE_URL, uuid5
+from uuid import NAMESPACE_URL, UUID, uuid5
 
 from sqlalchemy import func, select
 from sqlalchemy.engine import make_url
@@ -137,6 +137,19 @@ def verify_safe_target_database(
         )
 
 
+def _demo_usernames(building_code: str) -> tuple[str, str, str]:
+    if building_code == DEMO_BUILDING_CODE:
+        return DEMO_ADMIN_USERNAME, DEMO_OPERATOR_USERNAME, DEMO_ACCOUNTANT_USERNAME
+    slug = "".join(ch.lower() if ch.isalnum() else "_" for ch in building_code).strip("_")[:24]
+    return f"{slug}_building_admin", f"{slug}_operator", f"{slug}_accountant"
+
+
+def _demo_zone_uuid(building_code: str) -> UUID:
+    if building_code == DEMO_BUILDING_CODE:
+        return DEMO_ZONE_UUID
+    return uuid5(NAMESPACE_URL, f"visionpark:demo-zone:{building_code}:ZONE-A")
+
+
 def _resolve_demo_password(env_names: tuple[str, ...]) -> tuple[str, bool]:
     for name in env_names:
         val = os.environ.get(name, "").strip()
@@ -166,9 +179,10 @@ def check_demo_environment(
     details["building_id"] = str(building_id)
 
     # 2. Users (BUILDING_ADMIN & OPERATOR)
+    admin_username, operator_username, _ = _demo_usernames(building_code)
     for username, expected_role in (
-        (DEMO_ADMIN_USERNAME, RoleName.BUILDING_ADMIN.value),
-        (DEMO_OPERATOR_USERNAME, RoleName.OPERATOR.value),
+        (admin_username, RoleName.BUILDING_ADMIN.value),
+        (operator_username, RoleName.OPERATOR.value),
     ):
         user = session.scalar(select(User).where(User.username == username))
         if user is None or not user.is_active:
@@ -354,23 +368,24 @@ def apply_demo_environment(
     admin_password: str | None = None,
     operator_password: str | None = None,
     reset_open_sessions: bool = True,
+    reset_passwords: bool = False,
 ) -> dict[str, Any]:
     """Idempotently provision/update the DEMO-BUILDING acceptance namespace (DEMO-10)."""
     now = datetime.now(UTC)
     generated_credentials: dict[str, str] = {}
+    admin_username, operator_username, accountant_username = _demo_usernames(building_code)
+    zone_uuid = _demo_zone_uuid(building_code)
 
+    admin_pwd_generated = False
+    operator_pwd_generated = False
     if not admin_password:
-        admin_password, was_gen = _resolve_demo_password(
+        admin_password, admin_pwd_generated = _resolve_demo_password(
             ("DEMO_ADMIN_PASSWORD", "DEMO_SEED_PASSWORD", "SEED_ADMIN_PASSWORD")
         )
-        if was_gen:
-            generated_credentials[DEMO_ADMIN_USERNAME] = admin_password
     if not operator_password:
-        operator_password, was_gen = _resolve_demo_password(
+        operator_password, operator_pwd_generated = _resolve_demo_password(
             ("DEMO_OPERATOR_PASSWORD", "DEMO_SEED_PASSWORD", "SEED_OPERATOR_PASSWORD")
         )
-        if was_gen:
-            generated_credentials[DEMO_OPERATOR_USERNAME] = operator_password
 
     building_id = uuid5(NAMESPACE_URL, f"visionpark:demo-building:{building_code}")
     building = session.scalar(select(Building).where(Building.code == building_code))
@@ -412,10 +427,10 @@ def apply_demo_environment(
 
     # Roles & Users
     users_by_role: dict[str, User] = {}
-    for username, role_enum, pwd in (
-        (DEMO_ADMIN_USERNAME, RoleName.BUILDING_ADMIN, admin_password),
-        (DEMO_OPERATOR_USERNAME, RoleName.OPERATOR, operator_password),
-        (DEMO_ACCOUNTANT_USERNAME, RoleName.ACCOUNTANT, operator_password),
+    for username, role_enum, pwd, was_generated in (
+        (admin_username, RoleName.BUILDING_ADMIN, admin_password, admin_pwd_generated),
+        (operator_username, RoleName.OPERATOR, operator_password, operator_pwd_generated),
+        (accountant_username, RoleName.ACCOUNTANT, operator_password, operator_pwd_generated),
     ):
         role = session.scalar(select(Role).where(Role.name == role_enum.value))
         if role is None:
@@ -435,13 +450,16 @@ def apply_demo_environment(
             )
             session.add(user)
             session.flush()
+            if was_generated:
+                generated_credentials[username] = pwd
         else:
             user.role_id = role.id
             user.is_active = True
             user.must_change_password = False
-            # Update password if explicitly provided via parameter or env var
-            if username not in generated_credentials:
+            # Preserve existing passwords on idempotent re-runs unless --reset-passwords is set
+            if reset_passwords and not was_generated:
                 user.password_hash = hash_password(pwd)
+                user.token_version = int(user.token_version or 0) + 1
             session.flush()
 
         membership = session.scalar(
@@ -609,10 +627,10 @@ def apply_demo_environment(
         vehicle.customer_class_id = std_class.id
         session.flush()
 
-    zone = session.get(ParkingZone, DEMO_ZONE_UUID)
+    zone = session.get(ParkingZone, zone_uuid)
     if zone is None:
         zone = ParkingZone(
-            id=DEMO_ZONE_UUID,
+            id=zone_uuid,
             building_id=building_id,
             code="ZONE-A",
             name="Zone A - Resident",
@@ -637,7 +655,7 @@ def apply_demo_environment(
             building_id=building_id,
             product_id=product.id,
             vehicle_id=vehicle.id,
-            zone_id=DEMO_ZONE_UUID,
+            zone_id=zone_uuid,
             valid_from=valid_from,
             valid_until=valid_until,
             grace_days=3,
@@ -657,6 +675,7 @@ def apply_demo_environment(
                     ParkingTransaction.building_id == building_id,
                     ParkingTransaction.status.in_(
                         [
+                            TransactionStatus.ENTERED,
                             TransactionStatus.PARKED,
                             TransactionStatus.PAYMENT_PENDING,
                             TransactionStatus.PAID,
@@ -735,6 +754,11 @@ def main(argv: list[str] | None = None) -> int:
         help="Do not cancel existing open sessions inside the demo building on --apply.",
     )
     parser.add_argument(
+        "--reset-passwords",
+        action="store_true",
+        help="Explicitly reset existing demo user passwords to supplied env values.",
+    )
+    parser.add_argument(
         "--confirm-non-local",
         action="store_true",
         help="Explicitly confirm running --apply on a non-local database host.",
@@ -760,6 +784,7 @@ def main(argv: list[str] | None = None) -> int:
                     session,
                     building_code=args.building_code,
                     reset_open_sessions=not args.keep_open_sessions,
+                    reset_passwords=args.reset_passwords,
                 )
     finally:
         manager.dispose()

@@ -2,6 +2,7 @@ from datetime import UTC, datetime
 from uuid import UUID
 
 from sqlalchemy import select, update
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.core.errors import AppError
@@ -30,13 +31,17 @@ class CounterService:
 
         counter = db.execute(stmt).scalar_one_or_none()
         if not counter:
-            counter = ParkingCounter(
-                building_id=building_id,
-                vehicle_type=vtype,
-                occupied=0,
-            )
-            db.add(counter)
-            db.flush()
+            try:
+                with db.begin_nested():
+                    counter = ParkingCounter(
+                        building_id=building_id,
+                        vehicle_type=vtype,
+                        occupied=0,
+                    )
+                    db.add(counter)
+                    db.flush()
+            except IntegrityError:
+                counter = db.execute(stmt).scalar_one()
         return counter
 
     @classmethod

@@ -114,12 +114,16 @@ def test_m5_revenue_requires_business_permission_and_building_scope(client, db_s
             {"start": "2026-12-01T00:00:00+07:00", "end": "2026-12-01T08:00:00+07:00"},
         ),
     )
-    assert client.get("/api/v1/m5/dashboard", params=building, headers=headers).status_code == 200
+    dashboard_res = client.get("/api/v1/m5/dashboard", params=building, headers=headers)
+    if role == RoleName.SYSTEM_ADMIN:
+        assert dashboard_res.status_code == 403
+    else:
+        assert dashboard_res.status_code == 200
     for report, params in reports:
         response = client.get(
             f"/api/v1/m5/{report}", params={**building, **params}, headers=headers
         )
-        if role == RoleName.OPERATOR:
+        if role in {RoleName.OPERATOR, RoleName.SYSTEM_ADMIN}:
             assert response.status_code == 403, report
             assert response.json()["code"] == "FORBIDDEN"
         else:

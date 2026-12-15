@@ -8,11 +8,13 @@ type Props = {
   onCompleted: () => void
   onNext: () => void
   onRequireExitImage: () => void
+  onAttachExitImage?: (file: File) => Promise<string>
+  onSessionUpdated?: (session: ExitSession) => void
 }
 
 const currency = new Intl.NumberFormat('vi-VN', { style: 'currency', currency: 'VND' })
 
-export default function ExitSummary({ session, onBusyChange, onCompleted, onNext, onRequireExitImage }: Props) {
+export default function ExitSummary({ session, onBusyChange, onCompleted, onNext, onRequireExitImage, onAttachExitImage, onSessionUpdated }: Props) {
   const [preview, setPreview] = useState(session)
   const [outcome, setOutcome] = useState<CheckOutResult | null>(null)
   const [busy, setBusy] = useState(false)
@@ -22,6 +24,7 @@ export default function ExitSummary({ session, onBusyChange, onCompleted, onNext
   const [copied, setCopied] = useState(false)
   const [overrideReason, setOverrideReason] = useState('')
   const submitting = useRef(false)
+  const exitFileInputRef = useRef<HTMLInputElement>(null)
   const needsCash = preview.fee > 0 && preview.status !== 'PAID'
   const completed = Boolean(outcome)
   const missingExitImage = !preview.exit_image_url
@@ -43,10 +46,13 @@ export default function ExitSummary({ session, onBusyChange, onCompleted, onNext
     setBusy(true); onBusyChange(true); setError('')
     try {
       if (refresh) {
-        setPreview(await prepareExit(preview.laneId, preview.license_plate ?? preview.ticket_code ?? '', preview.exit_image_url ?? undefined, preview.session_id, {
+        const refreshed = await prepareExit(preview.laneId, preview.license_plate ?? preview.ticket_code ?? '', preview.exit_image_url ?? undefined, preview.session_id, {
+          useTicketCode: !preview.license_plate && Boolean(preview.ticket_code),
           isLostTicket: preview.is_lost_ticket,
           vehicleTypeOut: preview.vehicle_type_out ?? undefined,
-        }))
+        })
+        setPreview(refreshed)
+        onSessionUpdated?.(refreshed)
         setNeedsRefresh(false)
         return
       }
@@ -68,6 +74,38 @@ export default function ExitSummary({ session, onBusyChange, onCompleted, onNext
         : 'Thao tác thất bại. Vui lòng thử lại cùng phiên xe.'
       setError(message)
     } finally {
+      submitting.current = false
+      setBusy(false); onBusyChange(false)
+    }
+  }
+
+  const attachExitImage = async (file: File | null) => {
+    if (!file || !onAttachExitImage || submitting.current || completed) return
+    submitting.current = true
+    setBusy(true); onBusyChange(true); setError('')
+    try {
+      const exitImageUrl = await onAttachExitImage(file)
+      const refreshed = await prepareExit(
+        preview.laneId,
+        preview.license_plate ?? preview.ticket_code ?? '',
+        exitImageUrl,
+        preview.session_id,
+        {
+          useTicketCode: !preview.license_plate && Boolean(preview.ticket_code),
+          isLostTicket: preview.is_lost_ticket,
+          vehicleTypeOut: preview.vehicle_type_out ?? undefined,
+        },
+      )
+      setPreview(refreshed)
+      onSessionUpdated?.(refreshed)
+      setNeedsRefresh(false)
+    } catch (value) {
+      const message = value && typeof value === 'object' && 'message' in value
+        ? String(value.message)
+        : 'Không thể đính kèm ảnh xe ra. Vui lòng thử lại.'
+      setError(message)
+    } finally {
+      if (exitFileInputRef.current) exitFileInputRef.current.value = ''
       submitting.current = false
       setBusy(false); onBusyChange(false)
     }
@@ -104,7 +142,23 @@ export default function ExitSummary({ session, onBusyChange, onCompleted, onNext
       {missingExitImage && !completed && <div role="alert" className="alert alert-danger station-action-alert">
         <strong>Chưa có ảnh xe ra.</strong>
         <span> Checkout đang bị khóa để tránh mở cổng nhầm xe.</span>
-        <button type="button" className="btn btn-small" onClick={onRequireExitImage}>Chụp hoặc chọn ảnh xe ra</button>
+        <div className="row-actions" style={{ marginTop: 8 }}>
+          <button type="button" className="btn btn-small" disabled={busy} onClick={onRequireExitImage}>Chụp hoặc chọn ảnh xe ra</button>
+          {onAttachExitImage && <>
+            <input
+              ref={exitFileInputRef}
+              type="file"
+              accept="image/jpeg,image/png"
+              aria-label="Tải ảnh xe ra trực tiếp"
+              style={{ display: 'none' }}
+              disabled={busy}
+              onChange={event => void attachExitImage(event.target.files?.[0] ?? null)}
+            />
+            <button type="button" className="btn btn-small btn-primary" disabled={busy} onClick={() => exitFileInputRef.current?.click()}>
+              {busy ? 'Đang tải ảnh…' : 'Tải ảnh xe ra trực tiếp'}
+            </button>
+          </>}
+        </div>
       </div>}
       {preview.vehicle_type_mismatch && !completed && <div role="alert" className="alert alert-danger station-action-alert">
         <strong>Loại xe không khớp.</strong>

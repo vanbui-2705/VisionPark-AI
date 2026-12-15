@@ -19,11 +19,5 @@ SYSTEM_ADMIN tạo tòa nhà và quản lý tài khoản BUILDING_ADMIN. BUILDIN
 tạo, sửa và thu hồi phiên của OPERATOR và ACCOUNTANT trong tòa nhà của mình.
 Thay đổi membership làm mất hiệu lực token cũ. Callback thanh toán xác thực bằng chữ ký.
 
-Phase 4 thêm checkout.create cho OPERATOR, SYSTEM_ADMIN và BUILDING_ADMIN, khớp
-require_roles ở API checkout. ACCOUNTANT không được thu tiền/cho xe ra.
-Luồng OUT không tự gọi payment API riêng; CASH đi qua endpoint checkout.
-
-`operations.report.read` bảo vệ `/admin/m5` và mục “Báo cáo vận hành” trên sidebar.
-Quyền này dành cho SYSTEM_ADMIN và BUILDING_ADMIN; ACCOUNTANT chỉ có dashboard tổng quan.
-SYSTEM_ADMIN không ghi lane trực tiếp vì API lane mutation yêu cầu BUILDING_ADMIN có tenant
-context.
+Phase 4 + SaaS RBAC: `SYSTEM_ADMIN` chỉ quản trị nền tảng (tòa nhà, tài khoản `BUILDING_ADMIN`, vai trò/ma trận quyền, trạng thái ALPR, Audit Logs, Error Center, System Health, Docs). Toàn bộ nghiệp vụ vận hành bãi (`station.use`, `detections.*`, `checkin.create`, `checkout.create`, `transactions.read`, `lanes.*`, `operations.report.read`, barriers/emergency-exit) thuộc `BUILDING_ADMIN`, `OPERATOR`, và `ACCOUNTANT` trong phạm vi tòa nhà của họ.
+`operations.report.read` bảo vệ `/admin/m5` và mục “Báo cáo vận hành” trên sidebar cho `BUILDING_ADMIN` và `ACCOUNTANT` (khớp quyền `view_revenue` ở backend; cấu hình sức chứa trên `/admin/m5` chỉ mở cho `BUILDING_ADMIN`).

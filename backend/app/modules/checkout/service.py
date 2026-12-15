@@ -2,6 +2,7 @@ from datetime import UTC, datetime
 from uuid import UUID, uuid4
 
 from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.alpr.utils import normalize_plate
@@ -73,12 +74,12 @@ DEFAULT_BUILDING_UUID = UUID("00000000-0000-0000-0000-000000000001")
 
 
 def _is_admin_operator(operator: User | None) -> bool:
-    """Kiểm tra người dùng có quyền quản trị (SYSTEM_ADMIN / BUILDING_ADMIN) để override phí."""
+    """Kiểm tra người dùng có quyền quản trị tòa nhà (BUILDING_ADMIN) để override phí."""
     if operator is None:
         return False
     role_obj = getattr(operator, "role", None)
     role_name = getattr(role_obj, "name", None) or getattr(operator, "role_name", None)
-    return str(role_name or "").upper() in {"SYSTEM_ADMIN", "BUILDING_ADMIN", "ADMIN"}
+    return str(role_name or "").upper() in {"BUILDING_ADMIN", "ADMIN"}
 
 
 def _compute_checkout_fingerprint(request: CheckOutRequest, norm_method: str | None) -> str:
@@ -95,6 +96,8 @@ def _compute_checkout_fingerprint(request: CheckOutRequest, norm_method: str | N
             "ident": ident,
             "exit_lane_id": str(request.exit_lane_id),
             "payment_method": norm_method,
+            "expected_fee": request.expected_fee,
+            "override_reason": (request.override_reason or "").strip() or None,
             "is_lost_ticket": bool(request.is_lost_ticket),
             "vehicle_type_out": (request.vehicle_type_out or "").strip().upper() or None,
         }
@@ -279,30 +282,6 @@ class CheckOutService:
             det = transaction.detection or self.session.get(Detection, transaction.detection_id)
             if det and getattr(det, "image_key", None):
                 check_in_img = f"/api/v1/alpr/media/{det.image_key}"
-            else:
-                check_in_img = f"/api/v1/detections/{transaction.detection_id}/image"
-
-        if request.is_lost_ticket:
-            lost_fee_amount = next(
-                (
-                    float(line.get("amount", 0.0))
-                    for line in lines
-                    if line.get("code") == "LOST_TICKET"
-                ),
-                float(getattr(_build_price_snapshot_from_tx(transaction), "lost_ticket_fee", 0.0)),
-            )
-            log_action(
-                db=self.session,
-                user_id=operator.id,
-                action="LOST_TICKET_PREVIEW",
-                entity_type="ParkingTransaction",
-                entity_id=str(transaction.id),
-                new_value={
-                    "is_lost_ticket": True,
-                    "lost_ticket_fee": lost_fee_amount,
-                    "fee": fee,
-                },
-            )
 
         return CheckOutPreviewResponse(
             session_id=transaction.id,
@@ -430,87 +409,115 @@ class CheckOutService:
         operator_building_id = getattr(operator, "building_id", None)
         if not isinstance(operator_building_id, UUID):
             operator_building_id = None
+        exit_lane_hint = self.session.get(Lane, request.exit_lane_id)
+        target_building_id = operator_building_id or (
+            getattr(exit_lane_hint, "building_id", None) if exit_lane_hint is not None else None
+        )
+
+        def _try_replay_checkout() -> CheckOutResponse | None:
+            existing_record = self.repo.get_operation_idempotency_record(
+                IdempotencyOperation.CHECKOUT, key, target_building_id
+            )
+            if existing_record is not None:
+                require_matching_fingerprint(existing_record.request_fingerprint, checkout_fp)
+                replayed = self._replay_from_idempotency_record(
+                    existing_record.transaction_id,
+                    existing_record.status,
+                    existing_record.response_payload,
+                )
+                if replayed is not None:
+                    return replayed
+
+            existing_done = self.repo.get_by_idempotency_key_checkout(key)
+            if existing_done and existing_done.status in {
+                TransactionStatus.COMPLETED,
+                TransactionStatus.EXITED,
+            }:
+                verify_checkout_idempotency(existing_done.notes, key, checkout_fp)
+                replayed_legacy = self._replay_from_idempotency_record(
+                    existing_done.id,
+                    str(existing_done.status),
+                    None,
+                    fallback_tx=existing_done,
+                )
+                if replayed_legacy is not None:
+                    return replayed_legacy
+            return None
 
         # 1. Kiểm tra bảng IdempotencyRecord trước (BUILD-01), fallback về legacy lookup
-        existing_record = self.repo.get_operation_idempotency_record(
-            IdempotencyOperation.CHECKOUT, key, operator_building_id
-        )
-        if existing_record is not None:
-            require_matching_fingerprint(existing_record.request_fingerprint, checkout_fp)
-            replayed = self._replay_from_idempotency_record(
-                existing_record.transaction_id,
-                existing_record.status,
-                existing_record.response_payload,
-            )
-            if replayed is not None:
-                return replayed
-
-        existing_done = self.repo.get_by_idempotency_key_checkout(key)
-        if existing_done and existing_done.status in {
-            TransactionStatus.COMPLETED,
-            TransactionStatus.EXITED,
-        }:
-            verify_checkout_idempotency(existing_done.notes, key, checkout_fp)
-            replayed_legacy = self._replay_from_idempotency_record(
-                existing_done.id,
-                str(existing_done.status),
-                None,
-                fallback_tx=existing_done,
-            )
-            if replayed_legacy is not None:
-                return replayed_legacy
+        replayed_initial = _try_replay_checkout()
+        if replayed_initial is not None:
+            return replayed_initial
 
         # 2. Tìm phiên (khóa dòng cấp DB để chống đua song song - BUILD-01)
-        transaction = self._find_single_session(request, operator, lock=True)
+        try:
+            transaction = self._find_single_session(
+                request, operator, lock=True, building_id_override=target_building_id
+            )
+        except AppError as exc:
+            if exc.code in {"SESSION_NOT_FOUND", "INVALID_SESSION_STATUS"}:
+                self.session.expire_all()
+                replayed_after_wait = _try_replay_checkout()
+                if replayed_after_wait is not None:
+                    return replayed_after_wait
+            raise
+
+        # Re-check idempotency after acquiring row lock in case a concurrent duplicate committed
+        replayed_after_lock = _try_replay_checkout()
+        if replayed_after_lock is not None:
+            return replayed_after_lock
+
         self._validate_exit_lane(transaction, request.exit_lane_id)
         tx_building_id = getattr(transaction, "building_id", None)
 
-        # Nếu phiên đã PAID trước đó
-        if transaction.status == TransactionStatus.PAID:
-            fee, lines, breakdown = calculate_parking_fee(
-                transaction, datetime.now(UTC), request.is_lost_ticket, session=self.session
-            )
-            return self._complete_session(
-                transaction,
-                request,
-                operator,
-                fee=float(transaction.fee or 0.0),
-                key=key,
-                checkout_fingerprint=checkout_fp,
-                fee_lines=lines,
-                fee_breakdown=breakdown,
-            )
-
-        # 3. Cảnh báo lệch loại xe
-        vtype_in = getattr(transaction, "vehicle_type", "CAR") or "CAR"
-        vtype_out = request.vehicle_type_out
-        mismatch = bool(vtype_out and vtype_out.upper() != vtype_in.upper())
-        if mismatch and not request.override_reason:
-            raise AppError(
-                status_code=409,
-                code="VEHICLE_TYPE_MISMATCH",
-                message=(
-                    f"Loại xe ra ({vtype_out}) khác loại xe vào ({vtype_in}). "
-                    "Cung cấp override_reason để xác nhận."
-                ),
-                details={"vehicle_type_in": vtype_in, "vehicle_type_out": vtype_out},
-            )
-
-        # 4. Tính phí
-        exit_time = datetime.now(UTC)
-        fee, lines, breakdown = calculate_parking_fee(
-            transaction, exit_time, request.is_lost_ticket, session=self.session
-        )
-
-        if request.expected_fee is not None and request.expected_fee != fee:
-            raise AppError(
-                status_code=409,
-                code="FEE_CHANGED",
-                message="Phí gửi xe đã thay đổi. Cập nhật phí và xác nhận lại trước khi thu tiền.",
-                details={"expected_fee": request.expected_fee, "fee": fee},
-            )
-
         try:
+            # Nếu phiên đã PAID trước đó
+            if transaction.status == TransactionStatus.PAID:
+                _, lines, breakdown = calculate_parking_fee(
+                    transaction, datetime.now(UTC), request.is_lost_ticket, session=self.session
+                )
+                return self._complete_session(
+                    transaction,
+                    request,
+                    operator,
+                    fee=float(transaction.fee or 0.0),
+                    key=key,
+                    checkout_fingerprint=checkout_fp,
+                    fee_lines=lines,
+                    fee_breakdown=breakdown,
+                )
+
+            # 3. Cảnh báo lệch loại xe
+            vtype_in = getattr(transaction, "vehicle_type", "CAR") or "CAR"
+            vtype_out = request.vehicle_type_out
+            mismatch = bool(vtype_out and vtype_out.upper() != vtype_in.upper())
+            if mismatch and not request.override_reason:
+                raise AppError(
+                    status_code=409,
+                    code="VEHICLE_TYPE_MISMATCH",
+                    message=(
+                        f"Loại xe ra ({vtype_out}) khác loại xe vào ({vtype_in}). "
+                        "Cung cấp override_reason để xác nhận."
+                    ),
+                    details={"vehicle_type_in": vtype_in, "vehicle_type_out": vtype_out},
+                )
+
+            # 4. Tính phí
+            exit_time = datetime.now(UTC)
+            fee, lines, breakdown = calculate_parking_fee(
+                transaction, exit_time, request.is_lost_ticket, session=self.session
+            )
+
+            if request.expected_fee is not None and request.expected_fee != fee:
+                raise AppError(
+                    status_code=409,
+                    code="FEE_CHANGED",
+                    message=(
+                        "Phí gửi xe đã thay đổi. Cập nhật phí và xác nhận lại trước khi thu tiền."
+                    ),
+                    details={"expected_fee": request.expected_fee, "fee": fee},
+                )
+
             # Nếu miễn phí hoặc thanh toán trực tiếp tại cổng (CASH 1 chạm)
             if fee == 0.0 or norm_method:
                 if norm_method and fee > 0.0:
@@ -535,6 +542,7 @@ class CheckOutService:
                             "amount": fee,
                             "source": "CHECK_OUT_DIRECT",
                         },
+                        building_id=tx_building_id,
                     )
                 return self._complete_session(
                     transaction,
@@ -597,6 +605,7 @@ class CheckOutService:
                         "status": TransactionStatus.PAYMENT_PENDING,
                         "invoice_id": str(invoice_id),
                     },
+                    building_id=tx_building_id,
                 )
                 pending_message = f"Phí {fee:,.0f}đ. Vui lòng thu tiền để hoàn tất check-out."
                 self.repo.save_operation_idempotency_record(
@@ -639,6 +648,12 @@ class CheckOutService:
                     invoice_id=invoice_id,
                     message=pending_message,
                 )
+        except IntegrityError:
+            self.session.rollback()
+            replayed_on_conflict = _try_replay_checkout()
+            if replayed_on_conflict is not None:
+                return replayed_on_conflict
+            raise
         except Exception:
             self.session.rollback()
             raise
@@ -652,7 +667,7 @@ class CheckOutService:
         """Đảm bảo price_version_id trỏ tới một bản ghi hợp lệ trong bảng pricing_versions."""
         snapshot = _build_price_snapshot_from_tx(transaction)
         candidate = self.session.get(PricingVersion, snapshot.version_id)
-        if candidate is not None:
+        if candidate is not None and candidate.building_id == building_id:
             return candidate.id
 
         latest_id = self.session.scalar(
@@ -704,8 +719,12 @@ class CheckOutService:
         total_vnd = max(0, int(round(fee)))
         if invoice_status_override:
             inv_status = invoice_status_override
+        elif norm_method == "OVERRIDE" or (
+            total_vnd == 0 and norm_method == "CASH" and bool(request.override_reason)
+        ):
+            inv_status = "WAIVED"
         else:
-            inv_status = "WAIVED" if norm_method == "OVERRIDE" else "PAID"
+            inv_status = "PAID"
 
         invoice = self.session.scalar(
             select(Invoice).where(Invoice.transaction_id == transaction.id)
@@ -797,6 +816,7 @@ class CheckOutService:
         vtype_out = request.vehicle_type_out
         mismatch = bool(vtype_out and vtype_out.upper() != vtype.upper())
 
+        was_paid = transaction.status == TransactionStatus.PAID
         transaction.status = TransactionStatus.EXITED
         transaction.exit_time = exit_time
         transaction.exit_lane_id = request.exit_lane_id
@@ -861,11 +881,7 @@ class CheckOutService:
         )
         if request.override_reason:
             trigger_reason = BarrierTriggerReason.OVERRIDE
-        elif (
-            norm_method == "CASH"
-            or transaction.status == TransactionStatus.PAID
-            or (norm_method and fee > 0)
-        ):
+        elif was_paid or (norm_method and fee > 0):
             trigger_reason = BarrierTriggerReason.PAYMENT_RECEIVED
         else:
             trigger_reason = BarrierTriggerReason.NORMAL
@@ -955,6 +971,7 @@ class CheckOutService:
                 "payment_id": str(payment_id) if payment_id else None,
                 "barrier_mode": "SIMULATED",
             },
+            building_id=tx_building_id,
         )
 
         if request.is_lost_ticket:
@@ -979,6 +996,7 @@ class CheckOutService:
                     "exit_lane_id": str(request.exit_lane_id),
                     "operator_id": str(operator.id),
                 },
+                building_id=tx_building_id,
             )
 
         out_message = "Xe đã ra thành công." + (
@@ -1063,6 +1081,7 @@ class CheckOutService:
         operator: User,
         *,
         lock: bool = False,
+        building_id_override: UUID | None = None,
     ) -> ParkingTransaction:
         """
         Tìm duy nhất một phiên mở có thể checkout:
@@ -1071,7 +1090,7 @@ class CheckOutService:
           - Theo biển số chuẩn hóa
         Xử lý ngoại lệ: 404 nếu không tìm thấy, 409 nếu trùng nhiều phiên.
         """
-        building_id: UUID | None = getattr(operator, "building_id", None)
+        building_id: UUID | None = building_id_override or getattr(operator, "building_id", None)
         if not isinstance(building_id, UUID):
             building_id = None
 
@@ -1181,20 +1200,27 @@ class CheckOutService:
             operator_building_id = None
 
         validated_pay_key: str | None = None
-        if idempotency_key is not None:
-            validated_pay_key = validate_idempotency_key(idempotency_key)
+
+        def _try_replay_payment() -> CheckOutResponse | None:
+            if validated_pay_key is None:
+                return None
             existing_pay_record = self.repo.get_operation_idempotency_record(
                 IdempotencyOperation.RECORD_PAYMENT, validated_pay_key, operator_building_id
             )
             if existing_pay_record is not None:
                 require_matching_fingerprint(existing_pay_record.request_fingerprint, payment_fp)
-                replayed = self._replay_from_idempotency_record(
+                return self._replay_from_idempotency_record(
                     existing_pay_record.transaction_id,
                     existing_pay_record.status,
                     existing_pay_record.response_payload,
                 )
-                if replayed is not None:
-                    return replayed
+            return None
+
+        if idempotency_key is not None:
+            validated_pay_key = validate_idempotency_key(idempotency_key)
+            replayed = _try_replay_payment()
+            if replayed is not None:
+                return replayed
 
         tx = self.repo.get_by_id(session_id, for_update=True) or self.session.get(
             ParkingTransaction, session_id
@@ -1205,6 +1231,10 @@ class CheckOutService:
             )
 
         if tx.status not in {TransactionStatus.PAYMENT_PENDING, TransactionStatus.PAID}:
+            self.session.expire_all()
+            replayed_done = _try_replay_payment()
+            if replayed_done is not None:
+                return replayed_done
             raise AppError(
                 status_code=409,
                 code="INVALID_SESSION_STATUS",
@@ -1232,7 +1262,14 @@ class CheckOutService:
                 raise AppError(
                     status_code=403,
                     code="OVERRIDE_FORBIDDEN",
-                    message="Chỉ quản trị viên mới có quyền override miễn/giảm phí gửi xe.",
+                    message="Chỉ quản trị viên tòa nhà mới có quyền override miễn/giảm phí gửi xe.",
+                )
+            if paid_amount != 0:
+                raise AppError(
+                    status_code=422,
+                    code="INVALID_OVERRIDE_AMOUNT",
+                    message="Override miễn phí phải có số tiền bằng 0.",
+                    details={"expected_amount": 0, "received_amount": paid_amount},
                 )
         elif paid_amount != due_fee:
             if has_reason:
@@ -1240,7 +1277,9 @@ class CheckOutService:
                     raise AppError(
                         status_code=403,
                         code="OVERRIDE_FORBIDDEN",
-                        message="Chỉ quản trị viên mới có quyền override chênh lệch phí gửi xe.",
+                        message=(
+                            "Chỉ quản trị viên tòa nhà mới có quyền override chênh lệch phí gửi xe."
+                        ),
                     )
             else:
                 raise AppError(
@@ -1251,6 +1290,20 @@ class CheckOutService:
                         f"phí phải thu ({due_fee:,.0f}đ)."
                     ),
                     details={"expected_amount": due_fee, "received_amount": paid_amount},
+                )
+
+        if provider_ref:
+            dup_ref = self.session.scalar(
+                select(Payment).where(
+                    Payment.building_id == tx.building_id,
+                    Payment.provider_ref == provider_ref,
+                )
+            )
+            if dup_ref is not None:
+                raise AppError(
+                    status_code=409,
+                    code="DUPLICATE_PROVIDER_REF",
+                    message="Mã giao dịch đối tác (provider_ref) đã tồn tại.",
                 )
 
         try:
@@ -1283,6 +1336,7 @@ class CheckOutService:
                     "provider_ref": provider_ref,
                     "override_reason": override_reason,
                 },
+                building_id=tx_building_id,
             )
             self.session.flush()
 
@@ -1306,6 +1360,25 @@ class CheckOutService:
                 provider_ref=provider_ref,
                 idempotency_operation=IdempotencyOperation.RECORD_PAYMENT,
             )
+        except IntegrityError as exc:
+            self.session.rollback()
+            replayed_on_conflict = _try_replay_payment()
+            if replayed_on_conflict is not None:
+                return replayed_on_conflict
+            if provider_ref:
+                dup_ref = self.session.scalar(
+                    select(Payment).where(
+                        Payment.building_id == tx.building_id,
+                        Payment.provider_ref == provider_ref,
+                    )
+                )
+                if dup_ref is not None:
+                    raise AppError(
+                        status_code=409,
+                        code="DUPLICATE_PROVIDER_REF",
+                        message="Mã giao dịch đối tác (provider_ref) đã tồn tại.",
+                    ) from exc
+            raise
         except Exception:
             self.session.rollback()
             raise

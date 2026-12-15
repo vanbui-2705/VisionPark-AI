@@ -96,11 +96,11 @@ const TITLE_MAP: Record<string, string> = {
   '/docs': 'Docs',
 }
 
-function crumbs(pathname: string): { label: string; to?: string }[] {
+function crumbs(pathname: string, homeTo = '/admin/dashboard'): { label: string; to?: string }[] {
   const segs = pathname.split('/').filter(Boolean)
   // normalize /detections/:id, /admin/lanes/:id/edit, /admin/users/:id/edit etc.
   const p = '/' + segs.join('/')
-  const items: { label: string; to?: string }[] = [{ label: 'VisionPark', to: '/admin/dashboard' }]
+  const items: { label: string; to?: string }[] = [{ label: 'VisionPark', to: homeTo }]
   // Accumulate known prefixes
   let cur = ''
   for (let i = 0; i < segs.length; i++) {
@@ -181,9 +181,9 @@ function Sidebar({
         {group('DEVELOPER', visible.filter((x) => x.to === '/docs'))}
       </nav>
       <div className="sidebar-footer">
-        {!isCollapsed && <NavLink to="/profile">{translate("Hồ sơ cá nhân")}</NavLink>}
+        {!isCollapsed && <NavLink to="/profile" onClick={onCloseMobile}>{translate("Hồ sơ cá nhân")}</NavLink>}
         {!isCollapsed && import.meta.env.DEV && (
-          <NavLink to="/dev/ui-kit" style={{ fontSize: 12, color: '#9ca3af' }}>
+          <NavLink to="/dev/ui-kit" onClick={onCloseMobile} style={{ fontSize: 12, color: '#9ca3af' }}>
             UI Kit
           </NavLink>
         )}
@@ -272,7 +272,7 @@ export function AppShell() {
             <button type="button" className="header-menu-button btn btn-ghost btn-sm" onClick={() => setMobileOpen(true)} aria-label={translate("Mở menu")} id="hamburger">
               <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16" /></svg>
             </button>
-            <Breadcrumb items={crumbs(loc.pathname)} />
+            <Breadcrumb items={crumbs(loc.pathname, can(user, 'dashboard.read') ? '/admin/dashboard' : can(user, 'station.use') ? '/station/scan' : '/profile')} />
           </div>
           <div className="header-right">
             <span className="header-status" title={healthOk === null ? translate("Đang kiểm tra ALPR...") : healthOk ? translate("ALPR sẵn sàng") : translate("ALPR không sẵn sàng")}>
@@ -300,8 +300,9 @@ export function AppShell() {
                     type="button"
                     onClick={() => {
                       setMenuOpen(false)
+                      sessionStorage.setItem('vp.manualLogout', '1')
                       logout()
-                      nav('/login')
+                      nav('/login', { replace: true })
                     }}
                   >{translate("Đăng xuất")}</button>
                 </div>

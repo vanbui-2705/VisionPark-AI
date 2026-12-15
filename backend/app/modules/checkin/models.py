@@ -87,6 +87,7 @@ class ParkingTransaction(BuildingOwnedMixin, Base, UUIDPrimaryKeyMixin, Timestam
         ),
         Index(
             "uq_parking_transactions_active_ticket",
+            "building_id",
             "ticket_code",
             unique=True,
             sqlite_where=text(
@@ -149,7 +150,6 @@ class ParkingTransaction(BuildingOwnedMixin, Base, UUIDPrimaryKeyMixin, Timestam
     notes: Mapped[str | None] = mapped_column(Text, nullable=True)
     idempotency_key: Mapped[str] = mapped_column(String(255), nullable=False)
     request_fingerprint: Mapped[str] = mapped_column(String(64), nullable=False)
-    price_snapshot: Mapped[dict | None] = mapped_column(JSON, nullable=True)
 
     lane = relationship("Lane", foreign_keys=[lane_id])
     exit_lane = relationship("Lane", foreign_keys=[exit_lane_id])

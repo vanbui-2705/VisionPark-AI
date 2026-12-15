@@ -17,6 +17,7 @@ class SessionLifecycleFilter(BaseModel):
     ticket_kind: str | None = None
     status: str | None = None
     lane_id: UUID | None = None
+    operator_id: UUID | None = None
     has_exception: bool | None = None
     page: int = Field(default=1, ge=1)
     page_size: int = Field(default=20, ge=1, le=10000)

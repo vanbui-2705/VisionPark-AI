@@ -31,6 +31,7 @@ services:
     environment:
       ALPR_MANIFEST_PATH: /app/models/alpr-manifest.json
       AUTO_SEED: "false"
+      TEST_POSTGRES_URL: postgresql+psycopg://${POSTGRES_USER:-visionpark}:${POSTGRES_PASSWORD:-visionpark}@db:5432/${POSTGRES_DB:-visionpark}
 volumes:
   postgres_data:
     name: ${COMPOSE_PROJECT_NAME:-visionpark-ci}_postgres_data

@@ -50,9 +50,7 @@ def create_check_in(
     request: CheckInRequest,
     idempotency_key: Annotated[str | None, Header(alias="Idempotency-Key")] = None,
     service: CheckInService = Depends(get_checkin_service),
-    current_user: User = Depends(
-        require_roles(RoleName.OPERATOR, RoleName.SYSTEM_ADMIN, RoleName.BUILDING_ADMIN)
-    ),
+    current_user: User = Depends(require_roles(RoleName.OPERATOR, RoleName.BUILDING_ADMIN)),
 ) -> CheckInResponse:
     return service.process_check_in(
         request,
@@ -65,9 +63,7 @@ def create_check_in(
 def check_access_endpoint(
     request: AccessCheckRequest,
     service: CheckInService = Depends(get_checkin_service),
-    current_user: User = Depends(
-        require_roles(RoleName.OPERATOR, RoleName.SYSTEM_ADMIN, RoleName.BUILDING_ADMIN)
-    ),
+    current_user: User = Depends(require_roles(RoleName.OPERATOR, RoleName.BUILDING_ADMIN)),
 ) -> AccessCheckResponse:
     return service.check_access(request, operator=current_user)
 
@@ -79,7 +75,6 @@ def get_parking_availability(
     current_user: User = Depends(
         require_roles(
             RoleName.OPERATOR,
-            RoleName.SYSTEM_ADMIN,
             RoleName.BUILDING_ADMIN,
             RoleName.ACCOUNTANT,
         )
@@ -106,9 +101,7 @@ def adjust_parking_counter(
     request: AdjustCounterRequest,
     db: Annotated[Session, Depends(get_db)],
     building_id: UUID | None = None,
-    current_user: User = Depends(
-        require_roles(RoleName.OPERATOR, RoleName.SYSTEM_ADMIN, RoleName.BUILDING_ADMIN)
-    ),
+    current_user: User = Depends(require_roles(RoleName.OPERATOR, RoleName.BUILDING_ADMIN)),
 ) -> AdjustCounterResponse:
     """Hiệu chỉnh bộ đếm thủ công có lý do (mục 4.4 nghiepvu.md)."""
     from app.modules.audit_logs.service import log_action
@@ -162,9 +155,7 @@ def adjust_parking_counter(
 def get_counter_discrepancies(
     db: Annotated[Session, Depends(get_db)],
     building_id: UUID | None = None,
-    current_user: User = Depends(
-        require_roles(RoleName.OPERATOR, RoleName.SYSTEM_ADMIN, RoleName.BUILDING_ADMIN)
-    ),
+    current_user: User = Depends(require_roles(RoleName.OPERATOR, RoleName.BUILDING_ADMIN)),
 ) -> list[CounterDiscrepancyItem]:
     """Kiểm tra sai lệch giữa số phiên PARKED thực tế và bộ đếm (mục 4.4 nghiepvu.md)."""
     effective_building_id = requested_building(db, current_user, building_id)
@@ -195,9 +186,7 @@ def reconcile_parking_counters(
     request: ReconcileRequest,
     db: Annotated[Session, Depends(get_db)],
     building_id: UUID | None = None,
-    current_user: User = Depends(
-        require_roles(RoleName.OPERATOR, RoleName.SYSTEM_ADMIN, RoleName.BUILDING_ADMIN)
-    ),
+    current_user: User = Depends(require_roles(RoleName.OPERATOR, RoleName.BUILDING_ADMIN)),
 ) -> ReconciliationReportResponse:
     """Job đối soát định kỳ và hiệu chỉnh qua counter_events có audit (mục 4.4 nghiepvu.md)."""
     effective_building_id = requested_building(db, current_user, building_id)
@@ -238,9 +227,7 @@ def compensate_offline_session_endpoint(
     request: CompensatorySessionRequest,
     db: Annotated[Session, Depends(get_db)],
     building_id: UUID | None = None,
-    current_user: User = Depends(
-        require_roles(RoleName.OPERATOR, RoleName.SYSTEM_ADMIN, RoleName.BUILDING_ADMIN)
-    ),
+    current_user: User = Depends(require_roles(RoleName.OPERATOR, RoleName.BUILDING_ADMIN)),
 ) -> CompensatorySessionResponse:
     """Tạo phiên bù khi mạng lỗi: tăng bộ đếm qua counter_events (mục 4.4 nghiepvu.md)."""
     from app.modules.checkin.counter_reconciliation import CounterReconciliationService
@@ -290,9 +277,7 @@ def list_parking_transactions(
     paginated: bool = False,
     service: CheckInService = Depends(get_checkin_service),
     current_user: User = Depends(
-        require_roles(
-            RoleName.OPERATOR, RoleName.SYSTEM_ADMIN, RoleName.BUILDING_ADMIN, RoleName.ACCOUNTANT
-        )
+        require_roles(RoleName.OPERATOR, RoleName.BUILDING_ADMIN, RoleName.ACCOUNTANT)
     ),
 ):
     del current_user
@@ -336,9 +321,7 @@ def list_parking_transactions(
 def get_parking_summary(
     db: Annotated[Session, Depends(get_db)],
     current_user: User = Depends(
-        require_roles(
-            RoleName.OPERATOR, RoleName.SYSTEM_ADMIN, RoleName.BUILDING_ADMIN, RoleName.ACCOUNTANT
-        )
+        require_roles(RoleName.OPERATOR, RoleName.BUILDING_ADMIN, RoleName.ACCOUNTANT)
     ),
 ) -> dict[str, int]:
     del current_user
@@ -350,9 +333,7 @@ def get_parking_transaction(
     transaction_id: UUID,
     service: CheckInService = Depends(get_checkin_service),
     current_user: User = Depends(
-        require_roles(
-            RoleName.OPERATOR, RoleName.SYSTEM_ADMIN, RoleName.BUILDING_ADMIN, RoleName.ACCOUNTANT
-        )
+        require_roles(RoleName.OPERATOR, RoleName.BUILDING_ADMIN, RoleName.ACCOUNTANT)
     ),
 ) -> ParkingTransactionResponse:
     del current_user
@@ -373,7 +354,6 @@ async def upload_session_image(
     current_user: User = Depends(
         require_roles(
             RoleName.OPERATOR,
-            RoleName.SYSTEM_ADMIN,
             RoleName.BUILDING_ADMIN,
         )
     ),
@@ -487,6 +467,7 @@ async def upload_session_image(
                 "direction": direction,
                 "image_url": image_url,
             },
+            building_id=tx.building_id,
         )
         db.commit()
     except Exception:
@@ -507,9 +488,7 @@ def get_session_image(
     current_user: User = Depends(
         require_roles(
             RoleName.OPERATOR,
-            RoleName.SYSTEM_ADMIN,
             RoleName.BUILDING_ADMIN,
-            RoleName.ACCOUNTANT,
         )
     ),
 ):

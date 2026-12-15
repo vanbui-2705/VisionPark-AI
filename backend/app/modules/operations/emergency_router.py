@@ -26,7 +26,6 @@ AllowedOperator = Annotated[
         require_roles(
             RoleName.OPERATOR,
             RoleName.BUILDING_ADMIN,
-            RoleName.SYSTEM_ADMIN,
         )
     ),
 ]

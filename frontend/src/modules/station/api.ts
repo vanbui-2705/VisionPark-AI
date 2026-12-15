@@ -40,11 +40,17 @@ export async function getActiveLanes(): Promise<Lane[]> {
   return lanesApi.getActiveLanes()
 }
 
-export function detectFire(image: Blob, cameraId: string, buildingId?: string | null, signal?: AbortSignal): Promise<FireSignalEvent[]> {
+export function detectFire(
+  image: Blob,
+  cameraId: string,
+  buildingId?: string | null,
+  signal?: AbortSignal,
+  demoMode = true,
+): Promise<FireSignalEvent[]> {
   const form = new FormData()
   form.append('image', image, 'fire-monitor-frame.jpg')
   form.append('camera_id', cameraId)
-  form.append('demo_mode', 'true')
+  form.append('demo_mode', demoMode ? 'true' : 'false')
   if (buildingId) form.append('building_id', buildingId)
   return apiClient.postMultipart<FireSignalEvent[]>('/api/v1/alpr/fire-detection', form, { signal, timeoutMs: 60000 })
 }
@@ -71,6 +77,17 @@ export async function confirmExitDetection(candidateId: string, laneId: string, 
   if (!candidate.final.detection_id) throw new Error('Final detection was not persisted.')
   const confirmed = await apiClient.post<DetectionResponse>(`/api/v1/alpr/detections/${candidate.final.detection_id}/confirm`, {
     confirmed_plate: plate, check_in: false,
+  })
+  return `/api/v1/alpr/media/${encodeURIComponent(confirmed.image_key)}`
+}
+
+export async function captureManualExitImage(image: Blob, laneId: string, identifier: string): Promise<string> {
+  const persisted = await upload(image, laneId, 'final', undefined, { inputKind: 'IMAGE_UPLOAD' })
+  if (!persisted.detection_id) throw new Error('Final detection was not persisted.')
+  const normalized = identifier.replace(/[^a-z0-9]/gi, '').toUpperCase()
+  const confirmed = await apiClient.post<DetectionResponse>(`/api/v1/alpr/detections/${persisted.detection_id}/confirm`, {
+    confirmed_plate: normalized.length >= 3 ? normalized : 'MANUALEXIT',
+    check_in: false,
   })
   return `/api/v1/alpr/media/${encodeURIComponent(confirmed.image_key)}`
 }

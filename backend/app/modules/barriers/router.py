@@ -6,8 +6,9 @@ from sqlalchemy.orm import Session
 
 from app.database.session import get_db
 from app.database.tenant import requested_building
-from app.modules.auth.dependencies import get_current_user
+from app.modules.auth.dependencies import get_current_user, require_roles
 from app.modules.users.models import User
+from app.modules.users.schemas import RoleName
 
 from .schemas import (
     BarrierCloseRequest,
@@ -66,7 +67,9 @@ def list_barrier_events(
     limit: Annotated[int, Query(ge=1, le=100)] = 50,
     offset: Annotated[int, Query(ge=0)] = 0,
     service: BarrierService = Depends(get_barrier_service),
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(
+        require_roles(RoleName.BUILDING_ADMIN, RoleName.OPERATOR, RoleName.ACCOUNTANT)
+    ),
 ) -> list[BarrierEventResponse]:
     """Truy vấn lịch sử sự kiện barrier phục vụ audit và giám sát vận hành."""
     effective_building_id = requested_building(service.session, current_user, building_id)

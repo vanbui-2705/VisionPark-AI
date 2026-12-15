@@ -33,8 +33,10 @@ export function DashboardPage() {
   const mayReadLanes = can(user, 'lanes.read')
   const mayManageLanes = can(user, 'lanes.manage')
   const mayReadDetections = can(user, 'detections.read')
+  const mayReadTransactions = can(user, 'transactions.read')
   const mayUseStation = can(user, 'station.use')
-  const mayReadAlpr = can(user, 'alpr.read')
+  const mayTestAlpr = can(user, 'alpr.test')
+  const mayManageUsers = can(user, 'users.manage')
   const mayReadAudit = can(user, 'audit.read')
   const mayUpdateSettings = can(user, 'settings.update')
 
@@ -79,9 +81,9 @@ export function DashboardPage() {
       apiClient.get<DashboardBuilding[]>('/api/v1/buildings'),
       mayReadLanes ? lanesApi.getLanes() : Promise.resolve(null),
       mayReadDetections ? detectionsApi.list({ limit: 5 }) : Promise.resolve(null),
-      parkingTransactionsApi.list({ limit: 5 }),
+      mayReadTransactions ? parkingTransactionsApi.list({ limit: 5 }) : Promise.resolve(null),
       healthApi.ready(),
-      parkingTransactionsApi.summary(),
+      mayReadTransactions ? parkingTransactionsApi.summary() : Promise.resolve(null),
     ]).then((r) => {
       if (!alive) return
       if (r[0].status === 'fulfilled') {
@@ -109,7 +111,7 @@ export function DashboardPage() {
       setIsRefreshing(false)
     })
     return () => { alive = false }
-  }, [refresh, mayReadLanes, mayReadDetections])
+  }, [refresh, mayReadLanes, mayReadDetections, mayReadTransactions])
 
   if (loading) return <Spinner />
 
@@ -177,10 +179,18 @@ export function DashboardPage() {
           <p>{translate("Giám sát nhận diện biển số, làn xe, check-in PARKED và audit vận hành trong một màn hình.")}</p>
 
           <div className="hero-actions">
-            <Link to="/parking" className="btn btn-primary hero-btn">
-              <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="3" /><path d="M9.5 16V8h3.2a2.5 2.5 0 0 1 0 5H9.5" /></svg>
-              {translate("Lịch sử đỗ xe")}
-            </Link>
+            {mayReadTransactions && (
+              <Link to="/parking" className="btn btn-primary hero-btn">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="3" /><path d="M9.5 16V8h3.2a2.5 2.5 0 0 1 0 5H9.5" /></svg>
+                {translate("Lịch sử đỗ xe")}
+              </Link>
+            )}
+            {!mayReadTransactions && mayManageUsers && (
+              <Link to="/admin/users" className="btn btn-primary hero-btn">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8" r="4" /><path d="M5 20a7 7 0 0 1 14 0" /></svg>
+                {translate("Người dùng")}
+              </Link>
+            )}
             {mayUseStation && (
               <Link to="/station/scan" className="btn hero-secondary hero-btn">
                 <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7V5a2 2 0 0 1 2-2h2M17 3h2a2 2 0 0 1 2 2v2M21 17v2a2 2 0 0 1-2 2h-2M7 21H5a2 2 0 0 1-2-2v-2" /><rect x="7" y="9" width="10" height="6" rx="1.5" /></svg>
@@ -213,13 +223,15 @@ export function DashboardPage() {
               <span className="poll-dot" aria-hidden="true" />
               {autoPoll ? 'Tự động đồng bộ: 15s' : 'Tự động đồng bộ'}
             </button>
-            <label style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-              Lọc làn theo tòa
-              <select aria-label="Lọc làn theo tòa nhà" value={buildingId} onChange={(event) => setBuildingId(event.target.value)}>
-                <option value="ALL">Tất cả tòa</option>
-                {(Array.isArray(buildings) ? buildings : []).map((building) => <option key={building.id} value={building.id}>{building.name}</option>)}
-              </select>
-            </label>
+            {mayReadLanes && (
+              <label style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                Lọc làn theo tòa
+                <select aria-label="Lọc làn theo tòa nhà" value={buildingId} onChange={(event) => setBuildingId(event.target.value)}>
+                  <option value="ALL">Tất cả tòa</option>
+                  {(Array.isArray(buildings) ? buildings : []).map((building) => <option key={building.id} value={building.id}>{building.name}</option>)}
+                </select>
+              </label>
+            )}
             <small>{lastUpdated ? `Cập nhật: ${lastUpdated.toLocaleTimeString('vi-VN')}` : 'Chưa đồng bộ'}</small>
           </div>
         </div>
@@ -290,7 +302,7 @@ export function DashboardPage() {
             <span className="command-dock-arrow" aria-hidden="true">→</span>
           </Link>
         )}
-        {mayReadAlpr && (
+        {mayTestAlpr && (
           <Link to="/admin/alpr/test" className="command-dock-tile">
             <span className="command-dock-icon command-dock-icon--forest" aria-hidden="true">
               <svg viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="16" rx="3" /><rect x="9" y="9" width="6" height="6" rx="1" /><path d="M9 2v2M15 2v2M9 20v2M15 20v2" /></svg>
@@ -393,23 +405,26 @@ export function DashboardPage() {
           </article>
         )}
 
-        <article className="stat-card stat-card-v2">
-          <div className="stat-card-top">
-            <div className="stat-icon success"><MetricIcon name="parking" /></div>
-            <span className="stat-pill stat-pill--forest">{manual ?? 0} SỬA TAY</span>
-          </div>
-          <div className="stat-card-body">
-            <div className="stat-value">{parked ?? '—'}</div>
-            <div className="stat-label">{translate("Xe đang đỗ")}</div>
-          </div>
-          <div className="stat-card-foot">
-            <div className="stat-meter stat-meter--forest"><span style={{ width: `${parked && parked > 0 ? Math.min(100, Math.max(24, parked * 10)) : 24}%` }} /></div>
-            <small>{parked && parked > 0 ? `${parked} phương tiện đang lưu bãi` : 'Bãi đỗ sẵn sàng đón xe'}</small>
-          </div>
-        </article>
+        {mayReadTransactions && (
+          <article className="stat-card stat-card-v2">
+            <div className="stat-card-top">
+              <div className="stat-icon success"><MetricIcon name="parking" /></div>
+              <span className="stat-pill stat-pill--forest">{manual ?? 0} SỬA TAY</span>
+            </div>
+            <div className="stat-card-body">
+              <div className="stat-value">{parked ?? '—'}</div>
+              <div className="stat-label">{translate("Xe đang đỗ")}</div>
+            </div>
+            <div className="stat-card-foot">
+              <div className="stat-meter stat-meter--forest"><span style={{ width: `${parked && parked > 0 ? Math.min(100, Math.max(24, parked * 10)) : 24}%` }} /></div>
+              <small>{parked && parked > 0 ? `${parked} phương tiện đang lưu bãi` : 'Bãi đỗ sẵn sàng đón xe'}</small>
+            </div>
+          </article>
+        )}
       </div>
 
       {/* 4. Visual Telemetry & Workflow Analytics Strip */}
+      {(mayReadLanes || mayReadTransactions) && (
       <section className="dashboard-analytics-strip" aria-label="Phân tích trực quan hệ thống">
         <article className="analytics-panel">
           <div className="analytics-panel-head">
@@ -511,9 +526,11 @@ export function DashboardPage() {
           </div>
         </article>
       </section>
+      )}
 
       {/* 5. Main 4 Bento Operations Cards */}
       <div className="dashboard-grid">
+        {mayReadTransactions && (
         <section className="card card-polished dashboard-card dashboard-card--parking">
           <div className="card-head">
             <div>
@@ -560,6 +577,7 @@ export function DashboardPage() {
             </ul>
           )}
         </section>
+        )}
 
         {mayReadDetections && (
           <section className="card card-polished dashboard-card dashboard-card--detections">
@@ -587,7 +605,7 @@ export function DashboardPage() {
                 <p className="dashboard-empty-desc">Hệ thống nhận diện sẵn sàng. Gửi ảnh biển số từ Trạm quét hoặc phòng thử nghiệm để kiểm tra.</p>
                 <div className="dashboard-empty-actions">
                   {mayUseStation && <Link to="/station/scan" className="btn btn-sm dashboard-empty-cta">Quét biển số →</Link>}
-                  {mayReadAlpr && <Link to="/admin/alpr/test" className="btn btn-sm btn-ghost">Phòng thử nghiệm</Link>}
+                  {mayTestAlpr && <Link to="/admin/alpr/test" className="btn btn-sm btn-ghost">Phòng thử nghiệm</Link>}
                 </div>
               </div>
             ) : (

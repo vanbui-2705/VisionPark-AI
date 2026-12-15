@@ -35,7 +35,12 @@ export function CreateUserPage() {
   const dirty = !!displayName.trim() || !!username.trim() || !!email.trim() || !!password || !!confirm
   useUnsavedGuard(dirty)
   useEffect(() => {
-    if (needsBuilding) apiClient.get<{ id: string; name: string }[]>('/api/v1/buildings').then(setBuildings).catch(() => setErr('Không tải được tòa nhà.'))
+    if (needsBuilding) {
+      apiClient
+        .get<{ id: string; name: string; is_active?: boolean }[]>('/api/v1/buildings')
+        .then((items) => setBuildings(items.filter((item) => item.is_active !== false)))
+        .catch(() => setErr('Không tải được tòa nhà.'))
+    }
   }, [needsBuilding])
 
   const perms = PERMISSION_MATRIX.map((p) => ({

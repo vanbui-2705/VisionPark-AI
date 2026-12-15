@@ -18,9 +18,10 @@ from sqlalchemy import (
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.database.base import Base, TimestampMixin, UUIDPrimaryKeyMixin
+from app.modules.buildings.models import BuildingOwnedMixin
 
 
-class CustomerClass(Base, UUIDPrimaryKeyMixin, TimestampMixin):
+class CustomerClass(Base, UUIDPrimaryKeyMixin, BuildingOwnedMixin, TimestampMixin):
     __tablename__ = "customer_classes"
     __table_args__ = (
         CheckConstraint("discount_percent BETWEEN 0 AND 100", name="ck_customer_classes_discount"),
@@ -34,7 +35,7 @@ class CustomerClass(Base, UUIDPrimaryKeyMixin, TimestampMixin):
     active: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
 
 
-class ClassQuota(Base, UUIDPrimaryKeyMixin, TimestampMixin):
+class ClassQuota(Base, UUIDPrimaryKeyMixin, BuildingOwnedMixin, TimestampMixin):
     __tablename__ = "class_quotas"
     __table_args__ = (
         CheckConstraint("max_active >= 0", name="ck_class_quotas_max_active"),
@@ -49,7 +50,7 @@ class ClassQuota(Base, UUIDPrimaryKeyMixin, TimestampMixin):
     max_active: Mapped[int] = mapped_column(Integer, nullable=False)
 
 
-class TicketProduct(Base, UUIDPrimaryKeyMixin, TimestampMixin):
+class TicketProduct(Base, UUIDPrimaryKeyMixin, BuildingOwnedMixin, TimestampMixin):
     __tablename__ = "ticket_products"
     __table_args__ = (
         CheckConstraint(
@@ -74,7 +75,7 @@ class TicketProduct(Base, UUIDPrimaryKeyMixin, TimestampMixin):
     active: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
 
 
-class PricingVersion(Base, UUIDPrimaryKeyMixin, TimestampMixin):
+class PricingVersion(Base, UUIDPrimaryKeyMixin, BuildingOwnedMixin, TimestampMixin):
     __tablename__ = "pricing_versions"
     __table_args__ = (
         CheckConstraint("version_number > 0", name="ck_pricing_versions_number"),
@@ -106,7 +107,7 @@ class PricingRule(Base, UUIDPrimaryKeyMixin, TimestampMixin):
     rule_data: Mapped[dict] = mapped_column(JSON, nullable=False)
 
 
-class Vehicle(Base, UUIDPrimaryKeyMixin, TimestampMixin):
+class Vehicle(Base, UUIDPrimaryKeyMixin, BuildingOwnedMixin, TimestampMixin):
     __tablename__ = "vehicles"
     __table_args__ = (
         CheckConstraint(
@@ -125,7 +126,7 @@ class Vehicle(Base, UUIDPrimaryKeyMixin, TimestampMixin):
     )
 
 
-class ParkingZone(Base, UUIDPrimaryKeyMixin, TimestampMixin):
+class ParkingZone(Base, UUIDPrimaryKeyMixin, BuildingOwnedMixin, TimestampMixin):
     __tablename__ = "parking_zones"
     __table_args__ = (UniqueConstraint("building_id", "code"),)
 
@@ -140,7 +141,7 @@ class ParkingZone(Base, UUIDPrimaryKeyMixin, TimestampMixin):
     active: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
 
 
-class VehicleAccessRule(Base, UUIDPrimaryKeyMixin, TimestampMixin):
+class VehicleAccessRule(Base, UUIDPrimaryKeyMixin, BuildingOwnedMixin, TimestampMixin):
     __tablename__ = "vehicle_access_rules"
     __table_args__ = (
         CheckConstraint(
@@ -165,7 +166,7 @@ class VehicleAccessRule(Base, UUIDPrimaryKeyMixin, TimestampMixin):
     active: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
 
 
-class Subscription(Base, UUIDPrimaryKeyMixin, TimestampMixin):
+class Subscription(Base, UUIDPrimaryKeyMixin, BuildingOwnedMixin, TimestampMixin):
     __tablename__ = "subscriptions"
     __table_args__ = (
         CheckConstraint("valid_until >= valid_from", name="ck_subscriptions_validity"),
@@ -188,7 +189,7 @@ class Subscription(Base, UUIDPrimaryKeyMixin, TimestampMixin):
     grace_days: Mapped[int] = mapped_column(Integer, nullable=False, default=3)
 
 
-class GuestInvite(Base, UUIDPrimaryKeyMixin, TimestampMixin):
+class GuestInvite(Base, UUIDPrimaryKeyMixin, BuildingOwnedMixin, TimestampMixin):
     __tablename__ = "guest_invites"
     __table_args__ = (
         CheckConstraint("valid_until >= valid_from", name="ck_guest_invites_validity"),
@@ -207,7 +208,7 @@ class GuestInvite(Base, UUIDPrimaryKeyMixin, TimestampMixin):
     redeemed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
 
-class Invoice(Base, UUIDPrimaryKeyMixin, TimestampMixin):
+class Invoice(Base, UUIDPrimaryKeyMixin, BuildingOwnedMixin, TimestampMixin):
     __tablename__ = "invoices"
     __table_args__ = (
         CheckConstraint("total_vnd >= 0", name="ck_invoices_total"),
@@ -235,7 +236,7 @@ class Invoice(Base, UUIDPrimaryKeyMixin, TimestampMixin):
     lines: Mapped[list] = mapped_column(JSON, nullable=False)
 
 
-class Payment(Base, UUIDPrimaryKeyMixin, TimestampMixin):
+class Payment(Base, UUIDPrimaryKeyMixin, BuildingOwnedMixin, TimestampMixin):
     __tablename__ = "payments"
     __table_args__ = (
         CheckConstraint("amount_vnd >= 0", name="ck_payments_amount"),

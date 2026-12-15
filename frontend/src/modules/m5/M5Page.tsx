@@ -126,7 +126,7 @@ export function M5Page() {
     finally { setBusy(false) }
   }
 
-  return <main className="data-page" style={{ maxWidth: 1160 }}>
+  return <div className="data-page" style={{ maxWidth: 1160 }}>
     <h1>Báo cáo vận hành</h1>
     {error && <p role="alert" style={{ color: 'crimson' }}>{error}</p>}{message && <p role="status">{message}</p>}
     <section className="card card-polished stack">
@@ -173,5 +173,5 @@ export function M5Page() {
       {!stats.length && <p>Chưa có thống kê trong khoảng đã chọn.</p>}
     </section>
     <section className="card card-polished"><h2>Cảnh báo thiết bị ({alerts.length})</h2>{alerts.length ? <ul>{alerts.map(d => <li key={d.code}>{d.name} ({d.code}): {d.status}</li>)}</ul> : <p>Không có thiết bị OFFLINE hoặc DEGRADED.</p>}<h3>Thiết bị ({devices.length})</h3><div className="table-wrap"><table><thead><tr><th>Mã</th><th>Tên</th><th>Loại</th><th>Trạng thái</th><th>Heartbeat cuối</th></tr></thead><tbody>{devices.map(d => <tr key={d.code}><td>{d.code}</td><td>{d.name}</td><td>{d.device_type}</td><td>{d.status}</td><td>{d.last_heartbeat_at ? new Date(d.last_heartbeat_at).toLocaleString('vi-VN') : 'Chưa có'}</td></tr>)}</tbody></table></div><p className="muted">Dữ liệu làm mới mỗi 15 giây. Cảnh báo hiển thị trạng thái hiện tại của thiết bị.</p></section>
-  </main>
+  </div>
 }

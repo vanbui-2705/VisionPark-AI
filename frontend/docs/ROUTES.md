@@ -17,6 +17,6 @@ canonical. API backend luôn enforce quyền độc lập với route guard.
 
 BUILDING_ADMIN dùng `/settings` để quản lý ba tab Loại vé, Bảng giá, Hạng khách.
 Trang `/settings` có thêm quản lý đăng ký/gia hạn vé tháng theo biển số và nhập danh sách xe CSV.
-SYSTEM_ADMIN/BUILDING_ADMIN xem `/admin/m5` qua quyền `operations.report.read` để cấu hình sức chứa,
-báo cáo doanh thu tiền mặt theo ca và xuất CSV lượt xe. Route có mục điều hướng riêng trên sidebar.
-SYSTEM_ADMIN tạo tòa nhà tại `/settings`, sau đó chọn tòa nhà khi cấp tài khoản BUILDING_ADMIN.
+BUILDING_ADMIN/ACCOUNTANT xem `/admin/m5` qua quyền `operations.report.read` để xem
+báo cáo doanh thu tiền mặt theo ca và xuất CSV lượt xe (chỉ BUILDING_ADMIN được lưu cấu hình sức chứa). Route có mục điều hướng riêng trên sidebar.
+SYSTEM_ADMIN tạo tòa nhà tại `/settings`, sau đó chọn tòa nhà khi cấp tài khoản BUILDING_ADMIN; không truy cập các màn hình vận hành bãi (`/station/*`, `/detections*`, `/parking*`, `/admin/lanes*`, `/admin/m5`).

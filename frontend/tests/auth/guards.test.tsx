@@ -242,7 +242,7 @@ describe('Route guards', () => {
     ).toBe(false)
   })
 
-  it('SYSTEM_ADMIN can access /admin/lanes', async () => {
+  it('SYSTEM_ADMIN cannot access /admin/lanes (tenant-only)', async () => {
     localStorage.setItem('visionpark.access_token', 'tok')
 
     renderApp('/admin/lanes', async (u) => {
@@ -254,6 +254,39 @@ describe('Route guards', () => {
           username: 'admin',
           display_name: 'Admin',
           role: 'SYSTEM_ADMIN',
+          active: true,
+        })
+      }
+
+      if (s.includes('/health/ready')) {
+        return j({
+          status: 'ready',
+          alpr: {
+            ready: true,
+            provider: 'real',
+          },
+        })
+      }
+
+      return j({})
+    })
+
+    expect(await screen.findByText(/403/i)).toBeInTheDocument()
+  })
+
+  it('BUILDING_ADMIN can access /admin/lanes', async () => {
+    localStorage.setItem('visionpark.access_token', 'tok')
+
+    renderApp('/admin/lanes', async (u) => {
+      const s = String(u)
+
+      if (s.includes('/auth/me')) {
+        return j({
+          id: '2',
+          username: 'ba',
+          display_name: 'Building Admin',
+          role: 'BUILDING_ADMIN',
+          building_id: 'b1',
           active: true,
         })
       }

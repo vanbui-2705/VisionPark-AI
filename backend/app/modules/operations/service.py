@@ -39,11 +39,17 @@ class OperationsService:
         self.revoke(user, user, "CHANGE_PASSWORD", before)
 
     def revoke(self, user, actor, action="REVOKE_SESSIONS", before=None):
-        before = before or {"token_version": user.token_version}
+        previous_version = int(user.token_version or 0)
+        next_version = previous_version + 1
+        before = before or {"token_version": previous_version}
         self.db.execute(
             update(User).where(User.id == user.id).values(token_version=User.token_version + 1)
         )
-        entry = log_action(
+        from app.modules.buildings.models import UserBuilding
+
+        membership = self.db.scalar(select(UserBuilding).where(UserBuilding.user_id == user.id))
+        target_building_id = membership.building_id if membership is not None else None
+        log_action(
             self.db,
             actor.id,
             action,
@@ -51,23 +57,20 @@ class OperationsService:
             str(user.id),
             before,
             {
-                "token_version": user.token_version,
+                "token_version": next_version,
                 "must_change_password": user.must_change_password,
             },
+            building_id=target_building_id,
         )
-        from app.modules.buildings.models import UserBuilding
-
-        membership = self.db.scalar(select(UserBuilding).where(UserBuilding.user_id == user.id))
-        if membership is not None:
-            entry.building_id = membership.building_id
-        self.db.add(
-            Notification(
-                user_id=user.id,
-                title="Account security",
-                message="Your sessions were revoked. Please sign in again.",
-                event_key=f"security-{uuid4()}",
-            )
-        )
+        notification_kwargs = {
+            "user_id": user.id,
+            "title": "Account security",
+            "message": "Your sessions were revoked. Please sign in again.",
+            "event_key": f"security-{uuid4()}",
+        }
+        if target_building_id is not None:
+            notification_kwargs["building_id"] = target_building_id
+        self.db.add(Notification(**notification_kwargs))
         self.db.commit()
 
     def mark_read(self, user, notification_id=None):

@@ -4,7 +4,7 @@ from app.modules.users.schemas import RoleName
 
 ROLE_PERMISSIONS = {
     RoleName.SYSTEM_ADMIN: frozenset(
-        {"manage_buildings", "manage_users", "view_revenue", "view_settings", "copy_settings"}
+        {"manage_buildings", "manage_users", "view_settings", "copy_settings"}
     ),
     RoleName.BUILDING_ADMIN: frozenset(
         {

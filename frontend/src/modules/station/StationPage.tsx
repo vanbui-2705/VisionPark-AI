@@ -1,6 +1,6 @@
 import { t as translate } from "../../lib/i18n"
 import { useCallback, useEffect, useRef, useState } from "react";
-import { clearCandidates, confirmDetection, confirmExitDetection, detectFire, getActiveLanes, getRecentHistory, manualCheckIn, prepareExit, type ExitSession, type FireSignalEvent, type PriceContext } from "./api";
+import { captureManualExitImage, clearCandidates, confirmDetection, confirmExitDetection, detectFire, getActiveLanes, getRecentHistory, manualCheckIn, prepareExit, type ExitSession, type FireSignalEvent, type PriceContext } from "./api";
 import { apiClient } from '../../api/client.ts';
 import LaneSelector from "./components/LaneSelector";
 import VideoSelector from "./components/VideoSelector";
@@ -130,12 +130,12 @@ export default function StationPage() {
     clearCandidates();
     reset();
   };
-  const monitorFire = useCallback(async (image: Blob) => {
+  const monitorFire = useCallback(async (image: Blob, demoMode = false) => {
     if (!selectedLane || fireRequestBusy.current) return;
     fireRequestBusy.current = true;
     const generation = fireMonitorGeneration.current;
     try {
-      const events = await detectFire(image, selectedLane.camera_id ?? selectedLane.id, selectedLane.building_id);
+      const events = await detectFire(image, selectedLane.camera_id ?? selectedLane.id, selectedLane.building_id, undefined, demoMode);
       if (generation !== fireMonitorGeneration.current) return;
       const event = events.reduce<FireSignalEvent | null>((highest, item) => !highest || item.confidence > highest.confidence ? item : highest, null);
       if (!event) {
@@ -162,7 +162,7 @@ export default function StationPage() {
       return;
     }
     setActionError(null);
-    void monitorFire(image);
+    void monitorFire(image, inputMode === 'image');
     const detection = await detect(image, selectedLaneId, { inputKind: inputMode === 'image' ? 'IMAGE_UPLOAD' : 'VIDEO_FRAME', videoTimeMs });
     const detectedType = detection?.vehicle_type?.toUpperCase()
     if (detectedType === 'CAR' || detectedType === 'MOTORBIKE' || detectedType === 'BICYCLE') {
@@ -200,7 +200,7 @@ export default function StationPage() {
       if (isOut) {
         const confirmedPlate = plate ?? result?.normalized_plate_number ?? result?.raw_plate_number ?? '';
         const exitImageUrl = await confirmExitDetection(detectionId, selectedLaneId, confirmedPlate);
-        const session = await prepareExit(selectedLaneId, confirmedPlate, exitImageUrl, undefined, { vehicleTypeOut: vehicleType });
+        const session = await prepareExit(selectedLaneId, confirmedPlate, exitImageUrl, undefined, { isLostTicket: lostTicket, vehicleTypeOut: vehicleType });
         setExitSession(session); setTransactionId(session.session_id);
         completePreview();
         return;
@@ -233,7 +233,18 @@ export default function StationPage() {
     setActionError(null);
     try {
       if (isOut) {
-        const session = await prepareExit(selectedLaneId, manualPlate, undefined, undefined, { useTicketCode, isLostTicket: lostTicket, vehicleTypeOut: vehicleType });
+        let exitImageUrl: string | undefined;
+        if (result?.candidate_id) {
+          try {
+            exitImageUrl = await confirmExitDetection(result.candidate_id, selectedLaneId, manualPlate);
+          } catch {
+            // Fall back to direct image upload if candidate is stale or unavailable.
+          }
+        }
+        if (!exitImageUrl && imageFile) {
+          exitImageUrl = await captureManualExitImage(imageFile, selectedLaneId, manualPlate);
+        }
+        const session = await prepareExit(selectedLaneId, manualPlate, exitImageUrl, undefined, { useTicketCode, isLostTicket: lostTicket, vehicleTypeOut: vehicleType });
         setExitSession(session); setTransactionId(session.session_id);
         completePreview();
         return;
@@ -270,6 +281,14 @@ export default function StationPage() {
     setExitSession(null); setTransactionId(null); setActionError(null);
     setInputMode('image'); setImageFile(null); setImageUrl('');
     clearCandidates(); reset();
+  };
+  const attachExitImageToSession = async (file: File): Promise<string> => {
+    const normalizedFile = normalizeStationImage(file);
+    if (!normalizedFile || normalizedFile.size > 5 * 1024 * 1024) {
+      throw { status: 422, code: 'INVALID_IMAGE', message: translate("Chọn ảnh JPEG/PNG không quá 5MB.") };
+    }
+    const identifier = exitSession?.license_plate ?? exitSession?.ticket_code ?? manualPlate ?? 'MANUALEXIT';
+    return captureManualExitImage(normalizedFile, exitSession?.laneId ?? selectedLaneId, identifier);
   };
   return <section ref={stationRoot} className="stack scan-page">
     {fireAlert && <FireAlert event={fireAlert} laneName={selectedLane?.name ?? fireAlert.camera_id} onDismiss={() => setFireAlert(null)} />}
@@ -324,7 +343,7 @@ export default function StationPage() {
     </div>}
 
     {exitSession ? <div className="grid-2 scan-grid station-checkout-grid">
-      <ExitSummary key={exitSession.session_id} session={exitSession} onBusyChange={busy => { confirming.current = busy; setExitBusy(busy); }} onCompleted={() => { completeConfirm(); void refreshHistory(); }} onNext={nextVehicle} onRequireExitImage={captureExitImage} />
+      <ExitSummary key={exitSession.session_id} session={exitSession} onBusyChange={busy => { confirming.current = busy; setExitBusy(busy); }} onCompleted={() => { completeConfirm(); void refreshHistory(); }} onNext={nextVehicle} onRequireExitImage={captureExitImage} onAttachExitImage={attachExitImageToSession} onSessionUpdated={updated => setExitSession(updated)} />
       <ImageComparison entryImage={exitSession.check_in_image_url} exitImage={exitSession.exit_image_url} plate={exitSession.license_plate ?? exitSession.ticket_code ?? 'Không có biển số'} />
     </div> : <div className="grid-2 scan-grid">
       <div className="card scan-video">

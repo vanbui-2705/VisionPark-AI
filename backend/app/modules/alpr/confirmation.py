@@ -144,6 +144,7 @@ def confirm_detection(
         entity_id=str(detection.id),
         old_value={"plate": old_plate, "vehicle_type": old_vtype},
         new_value={"plate": plate, "vehicle_type": new_vtype},
+        building_id=detection.building_id,
     )
     db.commit()
     db.refresh(detection)
