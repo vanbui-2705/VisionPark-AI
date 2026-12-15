@@ -28,7 +28,7 @@ export default function RecentHistory({
             <td>
               <span className={`scan-status ${item.accepted ? "scan-status--success" : "scan-status--warning"}`}>
                 <span className="scan-status-dot" />
-                {item.accepted ? "Accepted" : "Corrected"}
+                {item.accepted ? translate("Đã duyệt") : translate("Đã sửa tay")}
               </span>
             </td>
             <td>{new Date(item.confirmedAt).toLocaleTimeString()}</td>

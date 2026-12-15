@@ -4,13 +4,53 @@ import pytest
 from sqlalchemy import select
 
 from app.modules.audit_logs.models import AuditLog
-from app.modules.buildings.models import ParkingLot
+from app.modules.buildings.models import Building, ParkingLot
 from app.modules.lanes.models import Lane
 from tests.conftest import login
 
 
 def auth(client, username, password):
     return {"Authorization": f"Bearer {login(client, username, password)['access_token']}"}
+
+
+def test_atomic_building_provision_creates_admin_and_rolls_back_on_conflict(
+    client, admin_token, db_session
+):
+    system = {"Authorization": f"Bearer {admin_token}"}
+    payload = {
+        "building": {"code": "TOWER_X", "name": "Tower X", "address": "District 1"},
+        "admin": {"username": "tower_x_admin", "display_name": "Tower X admin"},
+    }
+    created = client.post("/api/v1/buildings/provision", json=payload, headers=system)
+    assert created.status_code == 201, created.text
+    body = created.json()
+    assert body["building"]["code"] == "TOWER_X"
+    assert body["admin"]["username"] == "tower_x_admin"
+    assert body["admin"]["must_change_password"] is True
+    assert body["temporary_password"]
+    admin_headers = auth(client, "tower_x_admin", body["temporary_password"])
+    assert (
+        client.get("/api/v1/auth/me", headers=admin_headers).json()["building_id"]
+        == body["building"]["id"]
+    )
+    assert db_session.scalar(
+        select(ParkingLot).where(ParkingLot.building_id == UUID(body["building"]["id"]))
+    )
+    audits = db_session.scalars(
+        select(AuditLog).where(AuditLog.building_id == UUID(body["building"]["id"]))
+    ).all()
+    assert {"CREATE_BUILDING", "CREATE_USER"} <= {entry.action for entry in audits}
+    assert body["temporary_password"] not in str(
+        [(entry.old_value, entry.new_value) for entry in audits]
+    )
+
+    failed = client.post(
+        "/api/v1/buildings/provision",
+        json={**payload, "building": {"code": "TOWER_Y", "name": "Tower Y"}},
+        headers=system,
+    )
+    assert failed.status_code == 409
+    assert db_session.scalar(select(Building).where(Building.code == "TOWER_Y")) is None
 
 
 def provision(client, system, code="P3"):
@@ -292,17 +332,33 @@ def test_entry_blocked_until_ready_closed_and_capacity_cannot_shrink_below_occup
     assert initial["readiness"]["ready"] is False
     assert "CAPACITY_REQUIRED" in initial["readiness"]["missing"]
     lane_id, _ = make_ready(client, headers)
+    staff = client.post(
+        "/api/v1/users",
+        headers=headers,
+        json={
+            "username": "p3-entry-operator",
+            "display_name": "Entry operator",
+            "password": "staff-test-password",
+            "role": "OPERATOR",
+        },
+    )
+    assert staff.status_code == 201, staff.text
+    entrance_headers = auth(client, "p3-entry-operator", "staff-test-password")
     del client.app.state.effective_pricing
     request = {"lane_id": lane_id, "license_plate": "P3CAR123"}
     blocked = client.post(
-        "/api/v1/parking/check-in", json=request, headers={**headers, "Idempotency-Key": "p3-entry"}
+        "/api/v1/parking/check-in",
+        json=request,
+        headers={**entrance_headers, "Idempotency-Key": "p3-entry"},
     )
     assert blocked.status_code == 409
     assert blocked.json()["details"]["missing"] == ["EFFECTIVE_PRICING_REQUIRED"]
     client.app.state.effective_pricing = lambda db, building_id, at: True
     assert settings(client, headers)["readiness"]["ready"] is True
     created = client.post(
-        "/api/v1/parking/check-in", json=request, headers={**headers, "Idempotency-Key": "p3-entry"}
+        "/api/v1/parking/check-in",
+        json=request,
+        headers={**entrance_headers, "Idempotency-Key": "p3-entry"},
     )
     assert created.status_code == 201, created.text
     config = settings(client, headers)
@@ -312,7 +368,9 @@ def test_entry_blocked_until_ready_closed_and_capacity_cannot_shrink_below_occup
     config["settings"]["information"]["status"] = "CLOSED"
     assert save(client, headers, config).status_code == 200
     replay = client.post(
-        "/api/v1/parking/check-in", json=request, headers={**headers, "Idempotency-Key": "p3-entry"}
+        "/api/v1/parking/check-in",
+        json=request,
+        headers={**entrance_headers, "Idempotency-Key": "p3-entry"},
     )
     assert (
         replay.status_code == 201
@@ -321,7 +379,7 @@ def test_entry_blocked_until_ready_closed_and_capacity_cannot_shrink_below_occup
     new = client.post(
         "/api/v1/parking/check-in",
         json={**request, "license_plate": "P3NEW123"},
-        headers={**headers, "Idempotency-Key": "p3-new"},
+        headers={**entrance_headers, "Idempotency-Key": "p3-new"},
     )
     assert new.json()["details"]["missing"] == ["LOT_CLOSED"]
     audit = db_session.scalar(

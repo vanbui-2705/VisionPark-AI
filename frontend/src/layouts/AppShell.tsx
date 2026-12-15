@@ -53,7 +53,8 @@ function SidebarIcon({ to, fallback }: { to: string; fallback: string }) {
 
 const NAV: NavItem[] = [
   { to: '/admin/dashboard', label: 'Dashboard', icon: '▣', perm: 'dashboard.read' },
-  { to: '/admin/m5', label: 'Báo cáo vận hành', icon: '▦', perm: 'operations.report.read' },
+  { to: '/admin/buildings', label: 'Tòa nhà', icon: '▤', perm: 'buildings.manage' },
+  { to: '/admin/m5', label: 'Báo cáo vận hành', icon: '▦', perm: 'finance.report.read' },
   { to: '/station/scan', label: 'Quét biển số', icon: '◎', perm: 'station.use' },
   { to: '/detections', label: 'Lịch sử nhận diện', icon: '≡', perm: 'detections.read' },
   { to: '/parking', label: 'Lịch sử đỗ xe', icon: '▤', perm: 'transactions.read' },
@@ -74,7 +75,8 @@ const NAV: NavItem[] = [
 
 const TITLE_MAP: Record<string, string> = {
   '/admin/dashboard': 'Dashboard',
-  '/admin/m5': 'Báo cáo vận hành',
+  '/admin/buildings': 'Tòa nhà',
+  '/admin/m5': 'Báo cáo',
   '/station/scan': 'Quét biển số',
   '/detections': 'Lịch sử nhận diện',
   '/parking': 'Lịch sử đỗ xe',
@@ -96,11 +98,11 @@ const TITLE_MAP: Record<string, string> = {
   '/docs': 'Docs',
 }
 
-function crumbs(pathname: string, homeTo = '/admin/dashboard'): { label: string; to?: string }[] {
+function crumbs(pathname: string): { label: string; to?: string }[] {
   const segs = pathname.split('/').filter(Boolean)
   // normalize /detections/:id, /admin/lanes/:id/edit, /admin/users/:id/edit etc.
   const p = '/' + segs.join('/')
-  const items: { label: string; to?: string }[] = [{ label: 'VisionPark', to: homeTo }]
+  const items: { label: string; to?: string }[] = [{ label: 'VisionPark', to: '/' }]
   // Accumulate known prefixes
   let cur = ''
   for (let i = 0; i < segs.length; i++) {
@@ -116,7 +118,7 @@ function crumbs(pathname: string, homeTo = '/admin/dashboard'): { label: string;
       items.push({ label: translate("Chi tiết") })
       break
     }
-    items.push({ label: String(label), to: isLast ? undefined : cur })
+    if (cur !== '/admin') items.push({ label: String(label), to: isLast ? undefined : cur })
     if (p.startsWith(cur + '/') && TITLE_MAP[p]) {
       // leaf overrides — e.g. /admin/alpr/test already pushed; next loop would push 'test'
       if (cur === '/admin/alpr' && p === '/admin/alpr/test') {
@@ -127,7 +129,11 @@ function crumbs(pathname: string, homeTo = '/admin/dashboard'): { label: string;
   }
   if (pathname.startsWith('/detections/') && segs.length === 2) {
     // /detections/:id → Lịch sử / Chi tiết
-    return [{ label: translate("Lịch sử nhận diện"), to: '/detections' }, { label: translate("Chi tiết") }]
+    return [items[0], { label: translate("Lịch sử nhận diện"), to: '/detections' }, { label: translate("Chi tiết") }]
+  }
+  if (pathname.startsWith('/parking/') && segs.length === 2) {
+    // /parking/:id → Lịch sử đỗ xe / Chi tiết
+    return [items[0], { label: translate("Lịch sử đỗ xe"), to: '/parking' }, { label: translate("Chi tiết") }]
   }
   return items
 }
@@ -144,7 +150,15 @@ function Sidebar({
   onCloseMobile: () => void
 }) {
   const { user } = useAuth()
-  const visible = NAV.filter((it) => can(user ?? null, it.perm))
+  const visible = NAV.filter((it) => can(user, it.perm)).map((it) => {
+    if (it.perm === 'finance.report.read' && !can(user, 'operations.report.read')) {
+      return { ...it, label: 'Báo cáo doanh thu' }
+    }
+    if (it.perm === 'audit.read' && !can(user, 'audit.operations.read')) {
+      return { ...it, label: 'Nhật ký tài chính' }
+    }
+    return it
+  })
   const isCollapsed = collapsed && !mobileOpen
 
   const group = (title: string, list: NavItem[]) => {
@@ -175,15 +189,14 @@ function Sidebar({
       <nav>
         {group(translate("TỔNG QUAN"), visible.filter((x) => ['/admin/dashboard', '/admin/m5'].includes(x.to)))}
         {group(translate("VẬN HÀNH"), visible.filter((x) => ['/station/scan', '/detections', '/parking'].includes(x.to)))}
-        {group(translate("QUẢN LÝ"), visible.filter((x) => ['/admin/lanes', '/admin/users', '/admin/roles', '/admin/permissions'].includes(x.to)))}
+        {group(translate("QUẢN LÝ"), visible.filter((x) => ['/admin/buildings', '/admin/lanes', '/admin/users', '/admin/roles', '/admin/permissions'].includes(x.to)))}
         {group(translate("AI & HỆ THỐNG"), visible.filter((x) => ['/admin/alpr', '/admin/audit-logs', '/admin/errors', '/admin/system'].includes(x.to)))}
         {group(translate("TÀI KHOẢN"), visible.filter((x) => ['/profile', '/settings', '/help'].includes(x.to)))}
         {group('DEVELOPER', visible.filter((x) => x.to === '/docs'))}
       </nav>
       <div className="sidebar-footer">
-        {!isCollapsed && <NavLink to="/profile" onClick={onCloseMobile}>{translate("Hồ sơ cá nhân")}</NavLink>}
-        {!isCollapsed && import.meta.env.DEV && (
-          <NavLink to="/dev/ui-kit" onClick={onCloseMobile} style={{ fontSize: 12, color: '#9ca3af' }}>
+        {!isCollapsed && import.meta.env.DEV && can(user, 'ui-kit.read') && (
+          <NavLink to="/dev/ui-kit" onClick={onCloseMobile} className={({ isActive }) => `sidebar-footer-link${isActive ? ' active' : ''}`}>
             UI Kit
           </NavLink>
         )}
@@ -205,6 +218,7 @@ function Sidebar({
 
 export function AppShell() {
   const { user, logout } = useAuth()
+  const showAlprStatus = can(user, 'station.use') || can(user, 'alpr.read')
   const nav = useNavigate()
   const loc = useLocation()
   const [collapsed, setCollapsed] = useState<boolean>(() => localStorage.getItem('vp.sidebarCollapsed') === '1')
@@ -230,14 +244,13 @@ export function AppShell() {
   }, [])
 
   useEffect(() => {
+    if (!showAlprStatus) return
     let alive = true
     healthApi
       .ready()
       .then((h) => {
         if (!alive) return
-        const alpr = (h as { alpr?: { ready: boolean } }).alpr
-        if (alpr) setHealthOk(alpr.ready)
-        else setHealthOk((h.status as string) === 'ok' || (h.status as string) === 'healthy')
+        setHealthOk(h.alpr?.ready === true || h.alpr?.status === 'ready')
       })
       .catch(() => {
         if (alive) setHealthOk(false)
@@ -245,7 +258,7 @@ export function AppShell() {
     return () => {
       alive = false
     }
-  }, [])
+  }, [showAlprStatus])
 
   useEffect(() => {
     const onDoc = (e: MouseEvent) => {
@@ -272,13 +285,13 @@ export function AppShell() {
             <button type="button" className="header-menu-button btn btn-ghost btn-sm" onClick={() => setMobileOpen(true)} aria-label={translate("Mở menu")} id="hamburger">
               <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16" /></svg>
             </button>
-            <Breadcrumb items={crumbs(loc.pathname, can(user, 'dashboard.read') ? '/admin/dashboard' : can(user, 'station.use') ? '/station/scan' : '/profile')} />
+            <Breadcrumb items={crumbs(loc.pathname)} />
           </div>
           <div className="header-right">
-            <span className="header-status" title={healthOk === null ? translate("Đang kiểm tra ALPR...") : healthOk ? translate("ALPR sẵn sàng") : translate("ALPR không sẵn sàng")}>
+            {showAlprStatus && <span className="header-status" title={healthOk === null ? translate("Đang kiểm tra ALPR...") : healthOk ? translate("ALPR sẵn sàng") : translate("ALPR không sẵn sàng")}>
               <span className={`status-dot ${healthOk === null ? 'dot-warn' : healthOk ? 'dot-ok' : 'dot-bad'}`} />
               ALPR
-            </span>
+            </span>}
             <NavLink to="/notifications" className="notif-wrap header-icon-button btn btn-ghost btn-sm" aria-label={translate("Thông báo")}>
               <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M18 9a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9M10 21h4" /></svg>
               {unread > 0 ? <span className="notif-count">{unread > 99 ? '99+' : unread}</span> : null}

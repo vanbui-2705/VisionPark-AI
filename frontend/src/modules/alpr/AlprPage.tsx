@@ -44,7 +44,7 @@ export function AlprPage() {
   if (loading) return <Spinner />
   if (err) return <Alert variant="error">{err}</Alert>
 
-  const alpr = (data as { alpr?: { provider?: string; ready?: boolean; model_version?: string; runtime?: string; confidence_threshold?: number; message?: string } })?.alpr
+  const alpr = (data as { alpr?: { provider?: string; ready?: boolean; message?: string; model_version?: string; runtime?: string; confidence_threshold?: number } })?.alpr
 
   return (
     <div className="utility-page">
@@ -75,6 +75,7 @@ export function AlprPage() {
           {[
             ['Provider', alpr?.provider ?? '—'],
             ['Ready', String(alpr?.ready ?? '—')],
+            ['Status', alpr?.message ?? '—'],
             ['Model version', alpr?.model_version ?? '—'],
             ['Runtime', alpr?.runtime ?? '—'],
             ['Confidence threshold', String(alpr?.confidence_threshold ?? '0.85')],

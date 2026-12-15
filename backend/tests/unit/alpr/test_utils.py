@@ -135,7 +135,15 @@ def test_correct_vietnamese_plate_special_lengths_and_series():
     assert correct_vietnamese_plate("298123D") == "29B1230"
     assert correct_vietnamese_plate("29LD123B") == "29LD1238"
     assert correct_vietnamese_plate("29A11234S") == "29A112345"
+    assert correct_vietnamese_plate("30LB4545") == "30L84545"
     assert correct_vietnamese_plate("O1I0") == "O1I0"
+
+
+def test_normalize_plate_respects_series_separator():
+    assert normalize_plate("30L B45.45") == "30L84545"
+    assert normalize_plate("30L-B45.45") == "30L84545"
+    assert normalize_plate("29-AA 1234") == "29AA1234"
+    assert normalize_plate("30-N7 6789") == "30N76789"
 
 
 def test_confidence_policy():

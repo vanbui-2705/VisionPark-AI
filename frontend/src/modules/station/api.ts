@@ -1,7 +1,7 @@
 import { apiClient } from '../../api/client.ts'
 import { lanesApi } from '../../api/lanesApi.ts'
 import { parkingTransactionsApi } from '../../api/services.ts'
-import type { CheckInResponse, ParkingTransaction } from '../../api/domain.ts'
+import type { CheckInResponse, OperationalParkingTransaction } from '../../api/domain.ts'
 import type { DetectionResponse } from '../../api/services.ts'
 import type { ConfirmationPayload, DetectionResult, Lane, RecentHistoryItem } from './types.ts'
 
@@ -64,7 +64,7 @@ export type ExitSession = {
 }
 export type ExitOptions = { useTicketCode?: boolean; isLostTicket?: boolean; vehicleTypeOut?: string }
 export type CheckOutResult = {
-  transaction: ParkingTransaction & { exit_lane_id: string; exit_time: string }
+  transaction: OperationalParkingTransaction & { exit_lane_id: string; exit_time: string }
   fee: number; status: string; barrier_opened: boolean; message: string
 }
 
@@ -176,13 +176,34 @@ export async function manualCheckIn(laneId: string, plate: string, key: string, 
 }
 
 export async function getRecentHistory(): Promise<RecentHistoryItem[]> {
-  return (await parkingTransactionsApi.list({ limit: 10 })).map(transaction => ({
-    id: transaction.id,
-    detectionId: transaction.detection_id ?? '',
-    laneId: transaction.lane_id,
-    plateNumber: transaction.license_plate,
-    accepted: transaction.source === 'AI_ACCEPTED',
-    confirmedAt: transaction.check_in_time,
-    transactionId: transaction.id,
-  }))
+  const transactions = await parkingTransactionsApi.list({ limit: 10 })
+  return transactions.flatMap(transaction => {
+    if (!transaction.lane_id) return []
+    return [{
+      id: transaction.id,
+      detectionId: transaction.detection_id ?? '',
+      laneId: transaction.lane_id,
+      plateNumber: transaction.license_plate || transaction.ticket_code || '—',
+      accepted: transaction.source === 'AI_ACCEPTED',
+      confirmedAt: transaction.check_in_time,
+      transactionId: transaction.id,
+    }]
+  })
+}
+
+export async function uploadSessionImage(
+  sessionId: string,
+  direction: 'entry' | 'exit',
+  file: File,
+): Promise<string> {
+  const form = new FormData()
+  form.append('image', file)
+
+  const response = await apiClient.postMultipart<{
+    image_url: string
+  }>(`/api/v1/parking/sessions/${sessionId}/images/${direction}`, form, {
+    timeoutMs: 30000,
+  })
+
+  return response.image_url
 }

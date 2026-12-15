@@ -13,6 +13,7 @@ import { apiClient } from '../../api/client'
 import { auditApi } from '../../api/services'
 import type { AuditLog } from '../../api/domain'
 import { useAuth } from '../auth/AuthContext.tsx'
+import { buildUserUpdate } from './editUser.ts'
 
 export function UserDetailPage() {
   const { id } = useParams()
@@ -47,14 +48,23 @@ export function UserDetailPage() {
 
   const onSave = async () => {
     if (!id || !user) return
+    const patch = buildUserUpdate(user, { display_name: displayName, email, role, active })
+    if (!Object.keys(patch).length) return
     setSaving(true); setErr(null)
-    try { const u = await usersApi.patch(id, { display_name: displayName, email: email || null, role, active }); setUser(u) } catch(e){ setErr(e instanceof Error?e.message:translate("Lưu thất bại"))} finally { setSaving(false)}
+    try {
+      const updated = await usersApi.patch(id, patch)
+      setUser(updated); setDisplayName(updated.display_name); setEmail(updated.email ?? '')
+      setRole(updated.role); setActive(updated.active)
+    } catch (e) {
+      setErr(e instanceof Error ? e.message : translate("Lưu thất bại"))
+    } finally { setSaving(false) }
   }
 
   if (loading) return <Spinner />
   if (err && !user) return <Alert variant="error">{err}</Alert>
   if (!user) return <Alert variant="info">{translate("Không tìm thấy user.")}</Alert>
   const assignedBuilding = buildings.find(item => item.id === user.building_id)
+  const roleOptions = allowedRoles.length ? allowedRoles : [user.role]
 
   return (
     <div className="data-page">
@@ -79,8 +89,8 @@ export function UserDetailPage() {
             <Input label="Display Name" value={displayName} onChange={e=>setDisplayName(e.target.value)} />
             <Input label="Email" value={email} onChange={e=>setEmail(e.target.value)} />
             <Input label="Tòa nhà" value={assignedBuilding?.name ?? user.building_id ?? 'Chưa gán'} disabled />
-            <Select label="Role" value={role} disabled={allowedRoles.length < 2} onChange={e=>setRole(e.target.value as ManagedUser['role'])}>
-              {allowedRoles.map(option => <option key={option} value={option}>{option}</option>)}
+            <Select label="Role" value={role} disabled={roleOptions.length < 2} onChange={e=>setRole(e.target.value as ManagedUser['role'])}>
+              {roleOptions.map(option => <option key={option} value={option}>{option}</option>)}
             </Select>
           </div>
           <label className="checkbox"><input type="checkbox" checked={active} onChange={e=>setActive(e.target.checked)} /> Active</label>

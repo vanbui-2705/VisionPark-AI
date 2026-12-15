@@ -11,7 +11,13 @@ const messageFor = (error: ApiError) => {
     case 403:
       return translate("Bạn không có quyền sử dụng chức năng Station.");
     case 409:
-      return error.code === "DETECTION_ALREADY_CONFIRMED" ? translate("Detection này đã được xác nhận trước đó.") : error.message;
+      if (error.code === "DETECTION_ALREADY_CONFIRMED") {
+        return translate("Detection này đã được xác nhận trước đó.");
+      }
+      if (error.code === "PRICE_UNAVAILABLE" && error.message === "No matching price rule.") {
+        return translate("Chưa cấu hình bảng giá cho tổ hợp loại xe, loại vé và hạng khách đã chọn.");
+      }
+      return error.message;
     case 422:
       return error.message || translate("Ảnh hoặc dữ liệu gửi lên không hợp lệ.");
     case 503:

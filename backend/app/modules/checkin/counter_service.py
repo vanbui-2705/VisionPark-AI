@@ -26,22 +26,31 @@ class CounterService:
             else ParkingCounter.building_id.is_(None),
             ParkingCounter.vehicle_type == vtype,
         )
-        if db.bind and getattr(db.bind.dialect, "name", None) == "postgresql":
+        is_postgres = db.bind is not None and db.bind.dialect.name == "postgresql"
+        if is_postgres:
             stmt = stmt.with_for_update()
 
         counter = db.execute(stmt).scalar_one_or_none()
-        if not counter:
-            try:
-                with db.begin_nested():
-                    counter = ParkingCounter(
-                        building_id=building_id,
-                        vehicle_type=vtype,
-                        occupied=0,
-                    )
-                    db.add(counter)
-                    db.flush()
-            except IntegrityError:
-                counter = db.execute(stmt).scalar_one()
+        if counter is not None:
+            return counter
+
+        counter = ParkingCounter(building_id=building_id, vehicle_type=vtype, occupied=0)
+        if not is_postgres:
+            db.add(counter)
+            db.flush()
+            return counter
+
+        # On first use there is no row for FOR UPDATE to lock.
+        try:
+            with db.begin_nested():
+                db.add(counter)
+                db.flush()
+        except IntegrityError as exc:
+            if getattr(getattr(exc.orig, "diag", None), "constraint_name", None) != (
+                "uq_parking_counters_building_vehicle"
+            ):
+                raise
+            return db.execute(stmt).scalar_one()
         return counter
 
     @classmethod

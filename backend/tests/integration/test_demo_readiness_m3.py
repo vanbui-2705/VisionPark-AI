@@ -320,7 +320,8 @@ def test_build_02_and_build_07_e2e_cash_checkout_ledger_counter_m5_and_audit(
     building = db_session.get(Building, DEFAULT_BUILDING_ID)
     building.timezone = "UTC"
     db_tx = db_session.get(ParkingTransaction, tx_id)
-    checkout_utc = (db_tx.exit_time or datetime.now(UTC)).replace(tzinfo=UTC)
+    checkout_time = db_tx.exit_time or datetime.now(UTC)
+    checkout_utc = checkout_time.replace(tzinfo=checkout_time.tzinfo or UTC).astimezone(UTC)
     db_tx.check_in_time = checkout_utc
     db_session.commit()
 

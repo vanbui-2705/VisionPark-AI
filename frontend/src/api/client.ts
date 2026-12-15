@@ -16,6 +16,7 @@ function getTimeoutMs(): number {
 
 export interface RequestOptions extends Omit<RequestInit, 'body'> {
   responseType?: 'json' | 'blob'
+  acceptStatus?: number
   timeoutMs?: number
   body?: unknown
   params?: Record<string, string | number | boolean | undefined | null>
@@ -57,7 +58,7 @@ async function parseErrorBody(res: Response): Promise<{ message: string; code: s
 }
 
 async function request<T>(method: string, path: string, opts: RequestOptions = {}): Promise<T> {
-  const { params, body, responseType, headers: extraHeaders, signal: externalSignal, timeoutMs: requestTimeoutMs, ...rest } = opts
+  const { params, body, responseType, acceptStatus, headers: extraHeaders, signal: externalSignal, timeoutMs: requestTimeoutMs, ...rest } = opts
 
   const url = buildUrl(path, params)
   const token = getToken()
@@ -126,11 +127,12 @@ async function request<T>(method: string, path: string, opts: RequestOptions = {
     })
   }
 
-  if (!res.ok) {
+  if (!res.ok && res.status !== acceptStatus) {
     const parsed = await parseErrorBody(res)
     const previewFrame = path.endsWith('/alpr/detections') && isFormData && (body as FormData).get('mode') === 'preview'
     const backgroundMonitorFrame = path.endsWith('/alpr/fire-detection') && isFormData
-    if (token && !path.includes('/errors') && !previewFrame && !backgroundMonitorFrame) {
+    const healthProbe = path === '/health/ready' || path === '/health/live'
+    if (token && !path.includes('/errors') && !previewFrame && !backgroundMonitorFrame && !healthProbe) {
       recordError({ code: parsed.code, status: res.status, source: 'api', correlationId: parsed.correlationId })
     }
     throw new ApiError(parsed.message, {

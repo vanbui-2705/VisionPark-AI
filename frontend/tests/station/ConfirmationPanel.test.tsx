@@ -1,4 +1,3 @@
-import React from "react";
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
@@ -35,5 +34,14 @@ describe("ConfirmationPanel", () => {
       name: /xác nhận sửa/i
     }));
     expect(fix).toHaveBeenCalledWith("d1", "30F12345");
+  });
+  it("prefills detected plate on edit and shows detailed error on failure", async () => {
+    const fix = vi.fn().mockRejectedValue({ status: 409, code: "PRICE_UNAVAILABLE", message: "Chưa cấu hình bảng giá." });
+    render(<ConfirmationPanel result={result} onConfirmCorrect={vi.fn()} onConfirmCorrection={fix} />);
+    await userEvent.click(screen.getByRole("button", { name: /sai/i }));
+    const input = screen.getByLabelText(/biển số chính xác/i);
+    expect(input).toHaveValue("29A12345");
+    await userEvent.click(screen.getByRole("button", { name: /xác nhận sửa/i }));
+    expect(await screen.findByRole("status")).toHaveTextContent(/Xác nhận thất bại.*Chưa cấu hình bảng giá/);
   });
 });

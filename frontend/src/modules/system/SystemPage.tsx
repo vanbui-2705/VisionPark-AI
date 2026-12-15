@@ -2,6 +2,7 @@ import { t as translate } from "../../lib/i18n"
 import { useEffect, useState } from 'react'
 import { ApiError } from '../../api/errors.ts'
 import { healthApi } from '../../api/healthApi.ts'
+import type { HealthStatus } from '../../api/types.ts'
 import { getApiBaseUrl } from '../../api/client.ts'
 import { Breadcrumb } from '../../components/ui/Breadcrumb.tsx'
 import { Badge } from '../../components/ui/Badge.tsx'
@@ -10,7 +11,7 @@ import { Button } from '../../components/ui/Button.tsx'
 import { Spinner } from '../../components/ui/Spinner.tsx'
 
 export function SystemPage() {
-  const [data, setData] = useState<unknown>(null)
+  const [data, setData] = useState<HealthStatus | null>(null)
   const [degradedWarning, setDegradedWarning] = useState<string | null>(null)
   const [err, setErr] = useState<string | null>(null)
   const [loading, setLoading] = useState(true)
@@ -29,7 +30,7 @@ export function SystemPage() {
           alpr: raw.alpr
             ? { ...raw.alpr, ready: raw.alpr.status === 'ready', model_version: raw.alpr.version }
             : undefined,
-        })
+        } as HealthStatus)
         setDegradedWarning(raw.alpr?.message || e.message || translate("Hệ thống chưa sẵn sàng (503)."))
       } else {
         setErr(e instanceof Error ? e.message : translate("Không kết nối được backend"))
@@ -39,9 +40,7 @@ export function SystemPage() {
     }
   }
   useEffect(() => { void load() }, [])
-  const alpr = (data as { alpr?: { provider?: string; ready?: boolean } })?.alpr
-  const statusVariant = err ? 'danger' : degradedWarning ? 'warning' : 'success'
-  const statusLabel = err ? 'Error' : degradedWarning ? 'Degraded' : 'Healthy'
+  const readinessLabel = loading ? 'Đang kiểm tra' : err ? 'Mất kết nối' : data?.status === 'ready' ? 'Sẵn sàng' : 'Chưa sẵn sàng'
   return (
     <div className="utility-page">
       <Breadcrumb items={[{ label: 'System Health' }]} />
@@ -51,20 +50,20 @@ export function SystemPage() {
           <h1>{translate("Trạng thái hệ thống")}</h1>
           <p>{translate("Backend / ALPR / Frontend — kiểm tra nhanh trước khi vận hành.")}</p>
         </div>
-        <Badge variant={statusVariant}>{statusLabel}</Badge>
+        <Badge variant={err ? 'danger' : data?.status === 'ready' ? 'success' : 'warning'}>{translate(readinessLabel)}</Badge>
       </section>
 
       <div className="stat-grid stat-grid-v2" style={{ gridTemplateColumns: 'repeat(3, minmax(0, 1fr))' }}>
         <div className="stat-card stat-card-v2">
           <div>
             <div className="stat-label">BACKEND</div>
-            <div className="stat-value" style={{ fontSize: 22 }}>{err ? '● Error' : degradedWarning ? '● Degraded' : '● Healthy'}</div>
+            <div className="stat-value" style={{ fontSize: 22 }}>{translate(loading ? 'Đang kiểm tra' : err ? 'Mất kết nối' : degradedWarning ? 'Chưa sẵn sàng' : 'Có phản hồi')}</div>
           </div>
         </div>
         <div className="stat-card stat-card-v2">
           <div>
             <div className="stat-label">ALPR</div>
-            <div className="stat-value" style={{ fontSize: 22 }}>{alpr?.provider ?? '—'} {alpr?.ready ? '●' : ''}</div>
+            <div className="stat-value" style={{ fontSize: 22 }}>{data?.alpr?.provider ?? '—'} {data?.alpr ? translate(data.alpr.ready ? 'Sẵn sàng' : 'Chưa sẵn sàng') : ''}</div>
           </div>
         </div>
         <div className="stat-card stat-card-v2">

@@ -344,6 +344,11 @@ def test_role_based_access_accountant(client, db_session, operator_headers):
     timeline_event_types = [e["event_type"] for e in detail["timeline"]]
     assert LifecycleEventType.CHECKED_IN.value not in timeline_event_types
     assert LifecycleEventType.BARRIER_OPENED_IN.value not in timeline_event_types
+    assert detail["in_lane_name"] is None and detail["exit_lane_name"] is None
+    assert detail["has_exception"] is None
+    for event in detail["timeline"]:
+        assert event["lane_id"] is None and event["lane_name"] is None
+        assert "exit_lane_id" not in (event["details"] or {})
 
     # 5. Kế toán gọi xuất CSV -> Các cột điều tra nội bộ bị loại bỏ
     res_csv = client.get(

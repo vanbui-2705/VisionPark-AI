@@ -103,6 +103,20 @@ def create_pricing_version(
     return version
 
 
+_VEHICLE_LABELS = {
+    "CAR": "Ô tô",
+    "MOTORBIKE": "Xe máy",
+    "BICYCLE": "Xe đạp",
+}
+
+_TICKET_KIND_LABELS = {
+    TicketKind.HOURLY.value: "Theo giờ",
+    TicketKind.DAILY.value: "Vé ngày",
+    TicketKind.MONTHLY.value: "Vé tháng",
+    TicketKind.NIGHT.value: "Vé đêm",
+}
+
+
 def select_price_snapshot(
     db: Session,
     *,
@@ -122,7 +136,9 @@ def select_price_snapshot(
     )
     if version is None:
         raise AppError(
-            status_code=409, code="PRICE_UNAVAILABLE", message="No active price version."
+            status_code=409,
+            code="PRICE_UNAVAILABLE",
+            message="Tòa nhà chưa có phiên bản bảng giá đang hiệu lực.",
         )
     customer_class = db.scalar(
         select(CustomerClass).where(
@@ -142,7 +158,50 @@ def select_price_snapshot(
         )
     )
     if rule is None:
-        raise AppError(status_code=409, code="PRICE_UNAVAILABLE", message="No matching price rule.")
+        vehicle_label = _VEHICLE_LABELS.get(vehicle_type, vehicle_type)
+        ticket_value = (
+            ticket_kind.value if isinstance(ticket_kind, TicketKind) else str(ticket_kind)
+        )
+        ticket_label = _TICKET_KIND_LABELS.get(ticket_value, ticket_value)
+        available_rows = db.execute(
+            select(PricingRule.ticket_kind, CustomerClass.code, CustomerClass.name)
+            .join(CustomerClass, PricingRule.customer_class_id == CustomerClass.id)
+            .where(
+                PricingRule.version_id == version.id,
+                PricingRule.vehicle_type == vehicle_type,
+                CustomerClass.active.is_(True),
+            )
+            .order_by(PricingRule.ticket_kind, CustomerClass.code)
+        ).all()
+        available_descriptions = [
+            f"{_TICKET_KIND_LABELS.get(str(row_kind), str(row_kind))} ({row_name})"
+            for row_kind, _, row_name in available_rows
+        ]
+        if available_descriptions:
+            hint = f" Khả dụng cho {vehicle_label}: {', '.join(available_descriptions)}."
+        else:
+            hint = " Vui lòng cấu hình bảng giá trong mục Cài đặt."
+        raise AppError(
+            status_code=409,
+            code="PRICE_UNAVAILABLE",
+            message=(
+                f"Chưa cấu hình bảng giá cho {vehicle_label} · {ticket_label} · "
+                f"{customer_class.name}.{hint}"
+            ),
+            details={
+                "vehicle_type": vehicle_type,
+                "ticket_kind": ticket_value,
+                "customer_class": customer_class.code,
+                "available_rules": [
+                    {
+                        "ticket_kind": str(row_kind),
+                        "customer_class": row_code,
+                        "customer_class_name": row_name,
+                    }
+                    for row_kind, row_code, row_name in available_rows
+                ],
+            },
+        )
     return PriceSnapshot.model_validate(
         {
             **rule.rule_data,

@@ -154,17 +154,8 @@ class CheckInService:
             }
         )
 
-        existing = self.repo.get_by_idempotency_key(key)
+        existing = self._find_existing(key, lane_building_id)
         if existing is not None:
-            existing_building_id = getattr(existing, "building_id", None)
-            if not isinstance(existing_building_id, UUID):
-                existing_building_id = None
-            if existing_building_id != lane_building_id:
-                raise AppError(
-                    status_code=409,
-                    code="IDEMPOTENCY_SCOPE_MISMATCH",
-                    message="The idempotency key belongs to another building.",
-                )
             return self._replay(existing, request, operator, fingerprint, normalized_plate)
 
         # Now perform validations
@@ -207,6 +198,11 @@ class CheckInService:
             is_override=bool(request.override_reason),
             override_reason=request.override_reason,
         )
+        # A request may have committed this key while the capacity check waited on its lock.
+        existing = self._find_existing(key, lane_building_id)
+        if existing is not None:
+            return self._replay(existing, request, operator, fingerprint, normalized_plate)
+
         if access_result.decision == AccessDecision.DENY:
             err_code = (
                 access_result.details.get("code", "ACCESS_DENIED")
@@ -496,7 +492,7 @@ class CheckInService:
             self.session.commit()
         except IntegrityError as exc:
             self.session.rollback()
-            existing = self.repo.get_by_idempotency_key(key)
+            existing = self._find_existing(key, lane_building_id)
             if existing is not None:
                 return self._replay(existing, request, operator, fingerprint, normalized_plate)
             if normalized_plate:
@@ -529,6 +525,18 @@ class CheckInService:
             transaction=self.to_response(transaction),
             message="Check-in transaction created.",
         )
+
+    def _find_existing(self, key: str, building_id: UUID | None) -> ParkingTransaction | None:
+        existing = self.repo.get_by_idempotency_key(key)
+        if existing is not None:
+            owner = getattr(existing, "building_id", None)
+            if (owner if isinstance(owner, UUID) else None) != building_id:
+                raise AppError(
+                    status_code=409,
+                    code="IDEMPOTENCY_SCOPE_MISMATCH",
+                    message="The idempotency key belongs to another building.",
+                )
+        return existing
 
     def _replay(
         self, existing, request, operator, fingerprint, normalized_plate

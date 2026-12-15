@@ -38,7 +38,7 @@ class SessionListItemResponse(BaseModel):
     duration_minutes: int
     fee: float
     status: str
-    has_exception: bool
+    has_exception: bool | None
     in_lane_name: str | None = None
     exit_lane_name: str | None = None
 
@@ -83,7 +83,7 @@ class SessionDetailResponse(BaseModel):
     duration_minutes: int
     fee: float
     status: str
-    has_exception: bool
+    has_exception: bool | None
     check_in_image_url: str | None = None
     exit_image_url: str | None = None
     check_in_operator_name: str | None = None

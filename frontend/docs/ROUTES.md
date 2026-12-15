@@ -1,22 +1,26 @@
 # Routes
 
-Public: `/login`, `/register` (feature-gated).
-ADMIN/OPERATOR/TECHNICIAN: `/station/scan`, `/detections`, `/detections/:id`.
-ADMIN/OPERATOR/ACCOUNTANT: `/parking`, `/parking/:id`.
+Khách truy cập `/login`. Các trang bảo vệ chuyển về đăng nhập khi chưa có phiên.
+Trang `/` chuyển Operator đến Station và chuyển các vai trò còn lại đến Dashboard.
 
-Lanes: `/admin/lanes`, `/admin/lanes/:id` đọc cho ADMIN/OPERATOR/TECHNICIAN;
-`/new`, `/:id/edit` chỉ ADMIN. Nút ghi bị ẩn với OPERATOR.
-Dashboard: ADMIN/ACCOUNTANT. Audit: ADMIN/ACCOUNTANT. ALPR status và system health:
-ADMIN/TECHNICIAN. Hai vai trò quản trị dùng `/admin/users` theo phạm vi tài khoản
-trong [Users](./USERS.md). Các màn hình roles, permissions, alpr/test, errors và docs thuộc SYSTEM_ADMIN.
-Tài khoản: `/profile`, `/settings`, `/notifications`, `/help`.
+`SYSTEM_ADMIN` dùng `/admin/buildings` để quản lý tòa nhà và cấp tài khoản quản trị tòa nhà. Mật khẩu tạm chỉ hiện sau khi tạo thành công.
 
-`/` redirect ADMIN/ACCOUNTANT tới dashboard, OPERATOR/TECHNICIAN tới Station.
-Fullscreen/Station history và legacy Admin operations URLs redirect về route
-canonical. API backend luôn enforce quyền độc lập với route guard.
+| Trang | Quyền truy cập |
+| --- | --- |
+| `/station/scan` | `OPERATOR` |
+| `/detections`, `/detections/:id` | `BUILDING_ADMIN`, `OPERATOR` |
+| `/parking`, `/parking/:id` | `BUILDING_ADMIN`, `OPERATOR`, `ACCOUNTANT`. Kế toán xem dữ liệu phục vụ đối soát. |
+| `/admin/dashboard` | `SYSTEM_ADMIN`, `BUILDING_ADMIN`, `ACCOUNTANT` |
+| `/admin/lanes`, `/admin/lanes/:id` | `SYSTEM_ADMIN`, `BUILDING_ADMIN`, `OPERATOR`. Chỉ `BUILDING_ADMIN` mở được `/new` và `/:id/edit`. |
+| `/admin/users` và các trang con | `SYSTEM_ADMIN` quản lý `BUILDING_ADMIN`; `BUILDING_ADMIN` quản lý nhân viên (`OPERATOR`, `ACCOUNTANT`) theo phạm vi tòa. |
+| `/admin/m5` | `SYSTEM_ADMIN` và `BUILDING_ADMIN` xem báo cáo vận hành. `ACCOUNTANT` xem và xuất báo cáo doanh thu chỉ đọc. Chỉ `BUILDING_ADMIN` sửa sức chứa. |
+| `/admin/audit-logs` | `SYSTEM_ADMIN`, `BUILDING_ADMIN`, `ACCOUNTANT`. Kế toán xem nhật ký tài chính. |
+| `/admin/errors` | `SYSTEM_ADMIN` xem lỗi hệ thống. `BUILDING_ADMIN` xem lỗi trong tòa được gán. |
+| `/admin/roles`, `/admin/permissions`, `/admin/alpr`, `/admin/alpr/test`, `/admin/system`, `/docs` | `SYSTEM_ADMIN` |
+| `/dev/ui-kit` | `SYSTEM_ADMIN` trong chế độ phát triển |
+| `/profile`, `/settings`, `/notifications`, `/help` | Cả bốn vai trò. Cài đặt tòa nhà dành cho `SYSTEM_ADMIN`, cấu hình vé và biểu phí dành cho `BUILDING_ADMIN`. |
 
-BUILDING_ADMIN dùng `/settings` để quản lý ba tab Loại vé, Bảng giá, Hạng khách.
-Trang `/settings` có thêm quản lý đăng ký/gia hạn vé tháng theo biển số và nhập danh sách xe CSV.
-BUILDING_ADMIN/ACCOUNTANT xem `/admin/m5` qua quyền `operations.report.read` để xem
-báo cáo doanh thu tiền mặt theo ca và xuất CSV lượt xe (chỉ BUILDING_ADMIN được lưu cấu hình sức chứa). Route có mục điều hướng riêng trên sidebar.
-SYSTEM_ADMIN tạo tòa nhà tại `/settings`, sau đó chọn tòa nhà khi cấp tài khoản BUILDING_ADMIN; không truy cập các màn hình vận hành bãi (`/station/*`, `/detections*`, `/parking*`, `/admin/lanes*`, `/admin/m5`).
+`SYSTEM_ADMIN` quản lý tòa nhà tại `/admin/buildings` và `/settings`, phân công tài khoản `BUILDING_ADMIN` tại `/admin/users`; không truy cập các màn hình vận hành/doanh thu của từng tòa nhà (`/station/*`, `/detections*`, `/parking*`, `/admin/lanes*`, `/admin/m5`).
+`BUILDING_ADMIN` cấu hình loại vé, bảng giá, vé tháng, danh sách cho phép/từ chối tại `/settings` và theo dõi báo cáo vận hành + sức chứa tại `/admin/m5`.
+`ACCOUNTANT` xem báo cáo doanh thu (`/admin/m5`), lịch sử đỗ xe và nhật ký tài chính (`/admin/audit-logs`).
+Các URL Station cũ chuyển đến trang hiện hành và áp dụng cùng quyền. Các URL cũ của trang chi tiết đỗ xe và nhận diện giữ ID khi chuyển hướng. API kiểm tra quyền và phạm vi tòa nhà theo tài khoản đã xác thực.

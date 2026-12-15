@@ -289,11 +289,20 @@ def test_saas_system_admin_blocked_from_tenant_gate_operations(
 
     acc_headers, _ = _create_role_headers(client, db_session, RoleName.ACCOUNTANT)
     assert client.get("/api/v1/payments/reconcile", headers=acc_headers).status_code == 200
+    # ACCOUNTANT sees financial-only audit logs (operational CREATE_CHECKIN is filtered out)
     acc_audits = client.get(
         "/api/v1/audit-logs/?paginated=true&action=CREATE_CHECKIN", headers=acc_headers
     )
     assert acc_audits.status_code == 200
-    assert acc_audits.json()["total"] >= 1
+    assert acc_audits.json()["total"] == 0
+    # BUILDING_ADMIN sees building-scoped operational audit logs
+    ba_headers, _ = _create_role_headers(client, db_session, RoleName.BUILDING_ADMIN)
+    ba_audits = client.get(
+        "/api/v1/audit-logs/?paginated=true&action=CREATE_CHECKIN",
+        headers=ba_headers,
+    )
+    assert ba_audits.status_code == 200
+    assert ba_audits.json()["total"] >= 1
 
 
 def test_fire_detector_does_not_replay_stale_alarm_on_clean_frame():
@@ -771,9 +780,9 @@ def test_fire_detection_blocks_demo_mode_bypass_in_production(client, settings, 
             data={"camera_id": "cam-prod-01", "demo_mode": "true"},
             files={"image": ("frame.jpg", b"\xff\xd8\xff\xe0" + b"\x00" * 64, "image/jpeg")},
         )
-        assert res.status_code == 200, res.text
-        assert captured["camera_id"] == "cam-prod-01"
-        assert captured["settings"] is None
+        assert res.status_code == 403, res.text
+        assert res.json()["code"] == "DEMO_MODE_DISABLED"
+        assert captured == {}
     finally:
         if original_override is not None:
             client.app.dependency_overrides[get_settings] = original_override

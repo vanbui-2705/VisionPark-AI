@@ -355,6 +355,7 @@ class DatabaseCheckInRepository(CheckInRepository):
                 or_(
                     ParkingTransaction.license_plate.ilike(pattern),
                     ParkingTransaction.normalized_plate.ilike(pattern),
+                    ParkingTransaction.ticket_code.ilike(pattern),
                 )
             )
         if lane_id:

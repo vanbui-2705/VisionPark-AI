@@ -17,7 +17,7 @@ ROLE_PERMISSIONS = {
             "view_revenue",
         }
     ),
-    RoleName.OPERATOR: frozenset({"view_settings", "override_barrier"}),
+    RoleName.OPERATOR: frozenset({"view_settings", "override_barrier", "operate_station"}),
     RoleName.ACCOUNTANT: frozenset({"view_settings", "view_revenue"}),
 }
 

@@ -260,7 +260,7 @@ def test_each_building_can_use_the_same_plate_and_key(
     assert len({row.building_id for row in rows}) == 2
 
 
-def test_system_admin_cannot_check_in_on_tenant_lane(
+def test_system_admin_cannot_create_operational_checkins(
     client, second_building, admin_token, db_session
 ):
     _building, _user, lane, *_ = second_building
@@ -269,7 +269,8 @@ def test_system_admin_cannot_check_in_on_tenant_lane(
         headers={"Authorization": f"Bearer {admin_token}"},
         json={"lane_id": str(lane.id), "license_plate": "ADMINB123", "idempotency_key": "admin-b"},
     )
-    assert response.status_code == 403
+    assert response.status_code == 403, response.text
+    assert response.json()["code"] == "FORBIDDEN"
     assert (
         db_session.scalar(
             select(ParkingTransaction).where(ParkingTransaction.idempotency_key == "admin-b")

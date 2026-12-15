@@ -58,16 +58,22 @@ describe('API Contract Tests — VisionPark Phase 2', () => {
       active: true,
     })
 
-    // SYSTEM_ADMIN manages platform buildings/building admins & system health, not tenant operations
+    // SYSTEM_ADMIN manages platform governance & buildings, not tenant operations or revenue
     expect(can(makeUser('SYSTEM_ADMIN'), 'dashboard.read')).toBe(true)
-    expect(can(makeUser('SYSTEM_ADMIN'), 'operations.report.read')).toBe(false)
+    expect(can(makeUser('SYSTEM_ADMIN'), 'buildings.manage')).toBe(true)
     expect(can(makeUser('SYSTEM_ADMIN'), 'station.use')).toBe(false)
+    expect(can(makeUser('SYSTEM_ADMIN'), 'detections.read')).toBe(false)
     expect(can(makeUser('SYSTEM_ADMIN'), 'transactions.read')).toBe(false)
     expect(can(makeUser('SYSTEM_ADMIN'), 'lanes.read')).toBe(false)
+    expect(can(makeUser('SYSTEM_ADMIN'), 'operations.report.read')).toBe(false)
+    expect(can(makeUser('SYSTEM_ADMIN'), 'finance.report.read')).toBe(false)
     expect(can(makeUser('SYSTEM_ADMIN'), 'users.manage')).toBe(true)
 
     // BUILDING_ADMIN can manage lanes but not system-wide documentation
     expect(can(makeUser('BUILDING_ADMIN'), 'lanes.manage')).toBe(true)
+    expect(can(makeUser('BUILDING_ADMIN'), 'station.use')).toBe(false)
+    expect(can(makeUser('BUILDING_ADMIN'), 'detections.read')).toBe(true)
+    expect(can(makeUser('BUILDING_ADMIN'), 'detections.confirm')).toBe(false)
     expect(can(makeUser('BUILDING_ADMIN'), 'operations.report.read')).toBe(true)
     expect(can(makeUser('BUILDING_ADMIN'), 'docs.read')).toBe(false)
 
@@ -76,9 +82,10 @@ describe('API Contract Tests — VisionPark Phase 2', () => {
     expect(can(makeUser('OPERATOR'), 'operations.report.read')).toBe(false)
     expect(can(makeUser('OPERATOR'), 'users.manage')).toBe(false)
 
-    // ACCOUNTANT has dashboard, revenue reports, transactions & audit, no lanes.create
+    // ACCOUNTANT has dashboard, revenue reports, transactions & financial audit, no operations or lanes.create
     expect(can(makeUser('ACCOUNTANT'), 'dashboard.read')).toBe(true)
-    expect(can(makeUser('ACCOUNTANT'), 'operations.report.read')).toBe(true)
+    expect(can(makeUser('ACCOUNTANT'), 'finance.report.read')).toBe(true)
+    expect(can(makeUser('ACCOUNTANT'), 'operations.report.read')).toBe(false)
     expect(can(makeUser('ACCOUNTANT'), 'transactions.read')).toBe(true)
     expect(can(makeUser('ACCOUNTANT'), 'lanes.create')).toBe(false)
 

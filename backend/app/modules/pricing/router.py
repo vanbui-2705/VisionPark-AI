@@ -243,11 +243,16 @@ def update_ticket_product(
 
 
 @router.get("/versions", response_model=list[PricingVersionResponse])
-def list_pricing_versions(db: Db, actor: CurrentUser) -> list[PricingVersionResponse]:
-    building_id = _building_id(actor)
+def list_pricing_versions(
+    db: Db, actor: CurrentUser, building_id: UUID | None = None
+) -> list[PricingVersionResponse]:
+    if actor.role.name == RoleName.SYSTEM_ADMIN and building_id is not None:
+        scoped_building_id = building_id
+    else:
+        scoped_building_id = _building_id(actor)
     versions = db.scalars(
         select(PricingVersion)
-        .where(PricingVersion.building_id == building_id)
+        .where(PricingVersion.building_id == scoped_building_id)
         .order_by(PricingVersion.version_number.desc())
     )
     result = []

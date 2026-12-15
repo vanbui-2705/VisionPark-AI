@@ -5,7 +5,7 @@ type Props = {
   busy: boolean
   needsCash: boolean
   plate: string
-  laneId: string
+  laneName: string
   feeLabel: string
   hasEntryImage: boolean
   hasExitImage: boolean
@@ -18,7 +18,7 @@ export default function CheckoutConfirmationDialog({
   busy,
   needsCash,
   plate,
-  laneId,
+  laneName,
   feeLabel,
   hasEntryImage,
   hasExitImage,
@@ -71,7 +71,7 @@ export default function CheckoutConfirmationDialog({
       </p>
       <dl className="station-confirm-facts">
         <div><dt>Biển số</dt><dd>{plate}</dd></div>
-        <div><dt>Làn ra</dt><dd>{laneId}</dd></div>
+        <div><dt>Làn ra</dt><dd>{laneName}</dd></div>
         <div><dt>Số tiền</dt><dd className="station-exit-amount">{feeLabel}</dd></div>
         <div><dt>Ảnh lúc vào</dt><dd>{hasEntryImage ? 'Đã có' : 'Không có'}</dd></div>
         <div><dt>Ảnh lúc ra</dt><dd className={hasExitImage ? undefined : 'text-danger'}>{hasExitImage ? 'Đã có' : 'Thiếu ảnh'}</dd></div>

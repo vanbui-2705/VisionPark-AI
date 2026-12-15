@@ -16,18 +16,23 @@ beforeEach(() => { localStorage.clear() })
 afterEach(() => { cleanup(); vi.useRealTimers(); vi.restoreAllMocks() })
 
 describe('Station fire monitoring', () => {
-  it('checks the same uploaded image and shows a dismissible fire alert', async () => {
+  it('reports a monitor outage and resumes fire alerts after a new image', async () => {
+    let fireAttempts = 0
     const fetch = vi.spyOn(globalThis, 'fetch').mockImplementation(async (url) => {
       const path = String(url)
       if (path.includes('/lanes/active')) return response([
         { id: 'in', name: 'Entry', direction: 'IN', is_active: true, building_id: 'building', camera_id: 'entry-camera' },
       ])
       if (path.includes('/customer-classes')) return response([{ id: 'class', name: 'Visitor' }])
-      if (path.endsWith('/alpr/fire-detection')) return response([{
-        building_id: 'building', camera_id: 'entry-camera', zone_code: null,
-        event_type: 'FIRE', confidence: 0.92, confirmed_frame_count: 1,
-        bbox: [5, 6, 70, 80], timestamp: '2026-11-13T10:00:00Z', status: 'VERIFYING',
-      }])
+      if (path.endsWith('/alpr/fire-detection')) {
+        fireAttempts += 1
+        if (fireAttempts === 1) return Response.json({ code: 'FIRE_RUNTIME_NOT_READY' }, { status: 503 })
+        return response([{
+          building_id: 'building', camera_id: 'entry-camera', zone_code: null,
+          event_type: 'FIRE', confidence: 0.92, confirmed_frame_count: 1,
+          bbox: [5, 6, 70, 80], timestamp: '2026-11-13T10:00:00Z', status: 'VERIFYING',
+        }])
+      }
       if (path.endsWith('/alpr/detections')) return response({
         detection_id: null, raw_plate_number: '59X12345', normalized_plate_number: '59X12345',
         bbox: [1, 2, 30, 40], confidence: 0.94, processing_time_ms: 25,
@@ -40,14 +45,22 @@ describe('Station fire monitoring', () => {
 
     render(<AuthContext.Provider value={auth}><StationPage /></AuthContext.Provider>)
     await screen.findByRole('option', { name: 'Entry - IN' })
-    fireEvent.change(screen.getByLabelText('Lane'), { target: { value: 'in' } })
+    fireEvent.change(screen.getByLabelText('Làn xe'), { target: { value: 'in' } })
     fireEvent.change(screen.getByLabelText('Chế độ nhận diện'), { target: { value: 'image' } })
     fireEvent.change(screen.getByLabelText('Ảnh đầu vào'), {
       target: { files: [new File(['jpeg'], 'vehicle.jpg', { type: 'image/jpeg' })] },
     })
     fireEvent.click(screen.getByRole('button', { name: 'Nhận diện ảnh' }))
+    const unavailable = await screen.findByText(/Giám sát cháy tạm thời gián đoạn/)
+    expect(unavailable).toHaveAttribute('role', 'status')
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Nhận diện ảnh' })).toBeEnabled())
+    fireEvent.change(screen.getByLabelText('Ảnh đầu vào'), {
+      target: { files: [new File(['jpeg'], 'next-vehicle.jpg', { type: 'image/jpeg' })] },
+    })
+    fireEvent.click(screen.getByRole('button', { name: 'Nhận diện ảnh' }))
 
     const dialog = await screen.findByRole('alertdialog', { name: 'CẢNH BÁO CHÁY' })
+    expect(unavailable).not.toBeInTheDocument()
     expect(dialog).toHaveTextContent('Phát hiện lửa tại Entry')
     expect(dialog).toHaveTextContent('92%')
     const fireRequest = fetch.mock.calls.find(([url]) => String(url).endsWith('/alpr/fire-detection'))!
@@ -55,7 +68,7 @@ describe('Station fire monitoring', () => {
     expect(form.get('camera_id')).toBe('entry-camera')
     expect(form.get('building_id')).toBe('building')
     expect(form.get('demo_mode')).toBe('true')
-    expect(screen.getByRole('button', { name: 'ĐÃ NHẬN CẢNH BÁO – TẮT' })).toHaveFocus()
+    await waitFor(() => expect(screen.getByRole('button', { name: 'ĐÃ NHẬN CẢNH BÁO – TẮT' })).toHaveFocus())
 
     fireEvent.keyDown(dialog, { key: 'Escape' })
     expect(screen.getByRole('alertdialog')).toBeInTheDocument()

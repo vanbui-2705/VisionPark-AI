@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import StationPage from '../../src/modules/station/StationPage'
 import ExitSummary from '../../src/modules/station/components/ExitSummary'
 import ImageComparison from '../../src/modules/station/components/ImageComparison'
+import RecentHistory from '../../src/modules/station/components/RecentHistory'
 import { useStationShortcuts } from '../../src/modules/station/hooks/useStationShortcuts'
 import { AuthContext, type AuthContextValue } from '../../src/modules/auth/AuthContext'
 import { can } from '../../src/lib/permissions'
@@ -19,7 +20,7 @@ const response = (body: unknown) => new Response(JSON.stringify(body))
 const completed = { transaction: { id: 'parked', exit_lane_id: 'out', exit_time: '2026-11-02T01:31:00Z' }, fee: 17000, status: 'COMPLETED', barrier_opened: true, message: 'Done' }
 const user = { id: 'operator', username: 'operator', display_name: 'Operator', active: true, building_id: 'building', role: 'OPERATOR' as const }
 const auth = { user, initialized: true, isAuthenticated: true, loading: false } as AuthContextValue
-const summaryProps = { onBusyChange: vi.fn(), onCompleted: vi.fn(), onNext: vi.fn(), onRequireExitImage: vi.fn() }
+const summaryProps = { laneName: 'Exit', onBusyChange: vi.fn(), onCompleted: vi.fn(), onNext: vi.fn(), onBack: vi.fn(), onRequireExitImage: vi.fn() }
 
 function confirmCheckout() {
   fireEvent.click(screen.getByRole('button', { name: /Xác nhận thu tiền/ }))
@@ -30,6 +31,25 @@ beforeEach(() => { localStorage.clear() })
 afterEach(() => { cleanup(); vi.restoreAllMocks() })
 
 describe('Station OUT flow', () => {
+  it('explains missing customer class configuration before manual check-in', async () => {
+    const fetch = vi.spyOn(globalThis, 'fetch').mockImplementation(async (url) => {
+      const path = String(url)
+      if (path.includes('/lanes/active')) return response([
+        { id: 'in', name: 'Entry', direction: 'IN', is_active: true, building_id: 'building' },
+      ])
+      if (path.includes('/customer-classes')) return response([])
+      return response([])
+    })
+    render(<AuthContext.Provider value={auth}><StationPage /></AuthContext.Provider>)
+    await screen.findByRole('option', { name: 'Entry - IN' })
+    fireEvent.change(screen.getByLabelText('Làn xe'), { target: { value: 'in' } })
+    await screen.findByText(/Tòa nhà chưa có hạng khách/)
+    fireEvent.change(document.getElementById('manual-plate')!, { target: { value: '30A11111' } })
+    fireEvent.click(screen.getByRole('button', { name: /check-in/i }))
+    expect(screen.getByText('CUSTOMER_CLASS_NOT_CONFIGURED (409)')).toBeInTheDocument()
+    expect(fetch.mock.calls.some(([url]) => String(url).endsWith('/check-in'))).toBe(false)
+  })
+
   it('previews a selected JPEG even when the browser omits its MIME type', async () => {
     const fetch = vi.spyOn(globalThis, 'fetch').mockImplementation(async (url) => {
       const path = String(url)
@@ -55,16 +75,29 @@ describe('Station OUT flow', () => {
 
     render(<AuthContext.Provider value={auth}><StationPage /></AuthContext.Provider>)
     await screen.findByRole('option', { name: 'Entry - IN' })
-    fireEvent.change(screen.getByLabelText('Lane'), { target: { value: 'in' } })
+    fireEvent.change(screen.getByLabelText('Làn xe'), { target: { value: 'in' } })
     fireEvent.change(screen.getByLabelText('Chế độ nhận diện'), { target: { value: 'image' } })
     const file = new File(['jpeg'], 'vehicle.JPG', { type: '' })
     fireEvent.change(screen.getByLabelText('Ảnh đầu vào'), { target: { files: [file] } })
 
     expect(screen.getByRole('img', { name: 'Khung hình nhận diện' })).toHaveAttribute('src', 'blob:selected-vehicle')
-    expect(screen.getByRole('button', { name: 'Nhận diện ảnh' })).toBeEnabled()
-    fireEvent.click(screen.getByRole('button', { name: 'Nhận diện ảnh' }))
+    const recognizeBtn = screen.getByRole('button', { name: 'Nhận diện ảnh' })
+    expect(recognizeBtn).toBeEnabled()
+    expect(recognizeBtn.closest('.scan-card-head')).not.toBeNull()
+    expect(screen.getByLabelText('Loại xe').closest('.scan-toolbar.has-pricing')).not.toBeNull()
+    fireEvent.click(recognizeBtn)
     expect((await screen.findAllByText('59X12345')).length).toBeGreaterThan(0)
     expect(screen.getByLabelText('Loại xe')).toHaveValue('MOTORBIKE')
+    expect(screen.getByText(/Độ tin cậy 94\.0%/)).toBeInTheDocument()
+    expect(screen.getByText('25ms')).toBeInTheDocument()
+    const confirmBtn = screen.getByRole('button', { name: /Biển số đúng/ })
+    const aiDetails = screen.getByText('Chi tiết kỹ thuật AI').closest('details')!
+    expect(aiDetails).not.toHaveAttribute('open')
+    expect(confirmBtn.compareDocumentPosition(aiDetails) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(aiDetails).toHaveTextContent('RAW OCR')
+    expect(aiDetails).toHaveTextContent('DETECTOR / OCR')
+    expect(aiDetails).toHaveTextContent('COMBINED / QUALITY')
+    expect(aiDetails).toHaveTextContent('MODEL / PROVIDER')
     const request = fetch.mock.calls.find(([url]) => String(url).endsWith('/alpr/detections'))!
     const form = request[1]?.body as FormData
     expect(form.get('input_kind')).toBe('IMAGE_UPLOAD')
@@ -93,9 +126,9 @@ describe('Station OUT flow', () => {
       if (path.endsWith('/check-in')) return response({ transaction: { id: 'new-entry' } })
       return response([])
     })
-    render(<AuthContext.Provider value={auth}><StationPage /></AuthContext.Provider>)
+    const { container } = render(<AuthContext.Provider value={auth}><StationPage /></AuthContext.Provider>)
     await screen.findByRole('option', { name: 'Exit - OUT' })
-    fireEvent.change(screen.getByLabelText('Lane'), { target: { value: 'out' } })
+    fireEvent.change(screen.getByLabelText('Làn xe'), { target: { value: 'out' } })
     fireEvent.change(screen.getByLabelText('Biển số nhập tay'), { target: { value: '29A12345' } })
     fireEvent.click(screen.getByRole('button', { name: 'Tra xe và tính phí' }))
     await screen.findByRole('region', { name: 'Thông tin xe ra' })
@@ -104,13 +137,22 @@ describe('Station OUT flow', () => {
     expect(screen.getByText('1 ngày 1 giờ 30 phút')).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'Mở cổng (F10)' })).not.toBeInTheDocument()
     expect(screen.getAllByRole('img')).toHaveLength(2)
+    const [exitPhoto] = Array.from(container.querySelectorAll<HTMLInputElement>('input[type=file]')).slice(1)
+    fireEvent.change(exitPhoto, { target: { files: [new File(['text'], 'bad.txt', { type: 'text/plain' })] } })
+    expect(screen.getByRole('alert')).toHaveTextContent('Chỉ chọn ảnh JPEG/PNG')
+    fireEvent.click(screen.getByRole('button', { name: 'Quay lại tra xe' }))
+    expect(screen.getByLabelText('Biển số nhập tay')).toHaveValue('29A12345')
+    expect(screen.getByLabelText('Làn xe')).toHaveValue('out')
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Tra xe và tính phí' }))
+    await screen.findByRole('region', { name: 'Thông tin xe ra' })
     fireEvent.keyDown(window, { key: 'F8' })
-    expect(screen.getByRole('dialog', { name: 'Thu tiền và mở cổng' })).toBeInTheDocument()
+    expect(screen.getByRole('dialog', { name: 'Thu tiền và mở cổng' })).toHaveTextContent('Làn raExit')
     fireEvent.click(screen.getByRole('button', { name: /Xác nhận đã thu/ }))
     await screen.findByText('Backend đã xác nhận checkout và ghi nhận mở barrier mô phỏng.')
     fireEvent.keyDown(window, { key: 'F9' })
     expect(screen.queryByRole('region', { name: 'Thông tin xe ra' })).not.toBeInTheDocument()
-    fireEvent.change(screen.getByLabelText('Lane'), { target: { value: 'in' } })
+    fireEvent.change(screen.getByLabelText('Làn xe'), { target: { value: 'in' } })
     await screen.findByRole('option', { name: 'Visitor' })
     fireEvent.change(screen.getByLabelText('Biển số nhập tay'), { target: { value: '30A11111' } })
     fireEvent.click(screen.getByRole('button', { name: 'Tạo check-in' }))
@@ -126,7 +168,7 @@ describe('Station OUT flow', () => {
       .mockResolvedValueOnce(response(completed))
     const done = vi.fn()
     const busy = vi.fn()
-    render(<ExitSummary session={session} onBusyChange={busy} onCompleted={done} onNext={vi.fn()} onRequireExitImage={vi.fn()} />)
+    render(<ExitSummary session={session} {...summaryProps} onBusyChange={busy} onCompleted={done} />)
     fireEvent.click(screen.getByRole('button', { name: /Xác nhận thu tiền/ }))
     const confirm = screen.getByRole('button', { name: /Xác nhận đã thu/ })
     expect(fetch).not.toHaveBeenCalled()
@@ -183,7 +225,7 @@ describe('Station OUT flow', () => {
     expect(screen.getByText(/Chưa có ảnh lúc ra/)).toBeInTheDocument()
     expect(can({ ...user, role: 'ACCOUNTANT' }, 'checkout.create')).toBe(false)
     expect(can(user, 'checkout.create')).toBe(true)
-    expect(can({ ...user, role: 'BUILDING_ADMIN' }, 'checkout.create')).toBe(true)
+    expect(can({ ...user, role: 'BUILDING_ADMIN' }, 'checkout.create')).toBe(false)
     expect(can({ ...user, role: 'SYSTEM_ADMIN' }, 'checkout.create')).toBe(false)
   })
 
@@ -236,6 +278,15 @@ describe('Station OUT flow', () => {
     expect(screen.getByRole('button', { name: /Xác nhận thu tiền/ })).toBeDisabled()
     fireEvent.change(screen.getByLabelText('Lý do xác nhận lệch loại xe'), { target: { value: 'Đã kiểm tra ảnh và biển số khớp.' } })
     expect(screen.getByRole('button', { name: /Xác nhận thu tiền/ })).toBeEnabled()
+  })
+
+  it('displays Vietnamese status badges for check-in history', () => {
+    render(<RecentHistory items={[
+      { id: '1', plateNumber: '29A12345', accepted: true, confirmedAt: '2026-11-01T08:00:00Z' },
+      { id: '2', plateNumber: '30F99999', accepted: false, confirmedAt: '2026-11-01T08:05:00Z' },
+    ]} />)
+    expect(screen.getByText('Đã duyệt')).toBeInTheDocument()
+    expect(screen.getByText('Đã sửa tay')).toBeInTheDocument()
   })
 })
 
